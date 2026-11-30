@@ -380,7 +380,21 @@ export function dashboardStats(store, today = todayISO()) {
       .map((t) => ({ kind: "task", id: t.id, projectId: t.projectId, title: t.title, project: projectName(t.projectId), dueDate: t.dueDate })),
   ];
 
+  // Most recent log entry for each project that isn't archived, newest first.
+  const latest = new Map();
+  for (const e of store.list("log")) {
+    const cur = latest.get(e.projectId);
+    if (!cur || e.date > cur.date || (e.date === cur.date && e.createdAt > cur.createdAt)) latest.set(e.projectId, e);
+  }
+  const projectUpdates = live
+    .map((p) => ({ projectId: p.id, project: p.name, status: p.status, entry: latest.get(p.id) ?? null }))
+    .sort((a, b) => {
+      if (!a.entry || !b.entry) return a.entry ? -1 : b.entry ? 1 : a.project.localeCompare(b.project);
+      return b.entry.date.localeCompare(a.entry.date) || b.entry.createdAt.localeCompare(a.entry.createdAt);
+    });
+
   return {
+    projectUpdates,
     active: live.filter((p) => p.status === "Active").length,
     onHold: live.filter((p) => p.status === "On hold").length,
     dueThisWeek: open.filter((p) => p.dueDate && p.dueDate >= today && p.dueDate <= weekEnd).length,

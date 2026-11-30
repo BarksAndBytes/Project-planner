@@ -74,6 +74,25 @@ async function boot() {
   render();
 }
 
+// The phone's Back button closes an open sheet or dialog instead of leaving
+// the screen: each one opened adds a history entry that Back removes.
+const backStack = [];
+let ignorePop = 0;
+function showWithBack(d) {
+  d.showModal();
+  history.pushState({ wdDialog: true }, "");
+  backStack.push(d);
+  d.addEventListener("close", () => {
+    const i = backStack.indexOf(d);
+    if (i !== -1) { backStack.splice(i, 1); ignorePop++; history.back(); }
+  }, { once: true });
+}
+addEventListener("popstate", () => {
+  if (ignorePop) { ignorePop--; return; }
+  const d = backStack.pop();
+  if (d?.open) d.close();
+});
+
 function resetIdle() {
   if (!kioskOn() || !kioskUnlocked) return;
   clearTimeout(idleTimer);
@@ -100,7 +119,7 @@ function unlockKiosk() {
       return msg;
     },
   }));
-  dialog.showModal();
+  showWithBack(dialog);
 }
 
 function kioskBanner() {
@@ -128,7 +147,7 @@ function navigate(hash) {
 function openQuickLog(projectId, entryId, type) {
   clear(dialog);
   dialog.append(entryForm(store, { projectId, entryId, type, confirm: confirmDialog, onDone: () => dialog.close() }));
-  if (!dialog.open) dialog.showModal();
+  if (!dialog.open) showWithBack(dialog);
 }
 
 // Styled confirm (no browser dialogs).
@@ -141,7 +160,7 @@ function confirmDialog(message) {
         h("button", { class: "btn danger", onclick: () => { d.close(); resolve(true); } }, "Delete")));
     d.addEventListener("close", () => { d.remove(); resolve(false); });
     document.body.append(d);
-    d.showModal();
+    showWithBack(d);
   });
 }
 

@@ -114,3 +114,18 @@ test("dashboard counts and lists", () => {
   d = dashboardStats(s, today);
   assert.equal(d.openBlockers.length, 0);
 });
+
+test("dashboard lists the latest update for each project, newest first", () => {
+  const s = make();
+  const a = s.create("projects", { name: "Alpha" });
+  const b = s.create("projects", { name: "Bravo" });
+  s.create("projects", { name: "Charlie" });
+  s.create("projects", { name: "Archived", archived: true });
+  s.create("log", { projectId: a.id, type: "note", text: "old", date: "2026-11-01" });
+  s.create("log", { projectId: a.id, type: "success", text: "newest for A", date: "2026-11-20" });
+  s.create("log", { projectId: b.id, type: "blocker", text: "B latest", date: "2026-11-25" });
+  const u = dashboardStats(s, "2026-11-30").projectUpdates;
+  assert.deepEqual(u.map((x) => x.project), ["Bravo", "Alpha", "Charlie"]);
+  assert.equal(u[1].entry.text, "newest for A");
+  assert.equal(u[2].entry, null);
+});

@@ -6,6 +6,11 @@ Tick items off (or tell Claude what happened) as you go. Report anything odd wit
 
 ## Waiting for you
 
+### Nov 30 changes
+- [ ] Android: open Quick log, press the phone's Back button: the sheet closes and you stay on the same screen (also works for the delete confirmation and kiosk unlock)
+- [ ] After closing a sheet, Back still goes to the previous screen as before
+- [ ] Dashboard "Latest update by project" shows each project's newest log entry, most recent first; projects with no entries say "No updates yet"
+
 ### Fix check (Nov 26 evening)
 - [ ] Install the newest Android build over the current one: the "Couldn't load saved data" message is gone and your earlier projects are back
 

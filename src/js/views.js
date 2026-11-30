@@ -81,6 +81,16 @@ export function dashboardView(store, { openQuickLog, sync }) {
     h("div", { class: "kpis" },
       kpi(s.active, "Active"), kpi(s.onHold, "On hold"), kpi(s.dueThisWeek, "Due this week"), kpi(s.overdue, "Overdue", true)),
     h("button", { class: "quicklog", onclick: () => openQuickLog() }, "Quick log"),
+    s.projectUpdates.length ? h("div", { class: "card" }, h("h2", {}, "Latest update by project"),
+      h("ul", { class: "rows updates" }, s.projectUpdates.slice(0, 12).map((u) => h("li", {},
+        h("div", { class: "grow" },
+          h("a", { href: `#/project/${u.projectId}/log` }, h("strong", {}, u.project)),
+          u.status !== "Active" ? h("span", { class: "chip" }, u.status) : null,
+          u.entry
+            ? h("div", { class: "update-line" }, typeTag(u.entry.type), " ", u.entry.text)
+            : h("div", { class: "update-line muted" }, "No updates yet")),
+        u.entry ? h("span", { class: "date" }, formatDate(u.entry.date)) : null))),
+      s.projectUpdates.length > 12 ? h("a", { href: "#/projects" }, `All ${s.projectUpdates.length} projects`) : null) : null,
     h("div", { class: "grid2" },
       h("div", { class: "card" }, h("h2", {}, "Due soon"),
         s.dueSoon.length ? h("ul", { class: "rows" }, s.dueSoon.map((d) => h("li", {},
