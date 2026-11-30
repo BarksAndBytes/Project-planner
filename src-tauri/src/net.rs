@@ -20,6 +20,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub const LISTEN_SECS: u64 = 120;
+/// Fixed TCP ports for the network check and sync listeners, so the
+/// Windows installer can open exactly these in the firewall
+/// (src-tauri/wix/firewall.wxs keeps the same range).
+pub const PORT_FIRST: u16 = 47100;
+pub const PORT_LAST: u16 = 47109;
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
 
@@ -57,6 +62,30 @@ pub fn local_ipv4() -> Option<Ipv4Addr> {
     None
 }
 
+/// Binds the first free port in PORT_FIRST..=PORT_LAST on all interfaces.
+pub fn bind_listener() -> io::Result<TcpListener> {
+    let mut last = io::Error::new(io::ErrorKind::AddrInUse, "no free sync port");
+    for port in PORT_FIRST..=PORT_LAST {
+        match TcpListener::bind(("0.0.0.0", port)) {
+            Ok(l) => return Ok(l),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
+/// Puts the addresses on the same /24 network as one of `mine` first, so a
+/// phone on the computer's hotspot tries the hotspot address first instead
+/// of waiting on addresses it can't reach.
+pub fn order_by_subnet(ips: &[String], mine: &[Ipv4Addr]) -> Vec<String> {
+    let same = |ip: &String| {
+        ip.parse::<Ipv4Addr>().map(|a| mine.iter().any(|m| m.octets()[..3] == a.octets()[..3])).unwrap_or(false)
+    };
+    let mut out: Vec<String> = ips.iter().filter(|ip| same(ip)).cloned().collect();
+    out.extend(ips.iter().filter(|ip| !same(ip)).cloned());
+    out
+}
+
 /// All of this device's local addresses we can find, main network first:
 /// also covers a Windows Mobile Hotspot (192.168.137.x), an Android hotspot
 /// (192.168.43.x) and an iPhone hotspot (172.20.10.x). Used in sync QR codes
@@ -76,7 +105,7 @@ pub fn local_ipv4s() -> Vec<Ipv4Addr> {
             }
         }
     }
-    out.truncate(4);
+    out.truncate(6);
     out
 }
 
@@ -101,7 +130,7 @@ impl Check {
         if !valid_token(token) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "bad one-time code"));
         }
-        let listener = TcpListener::bind("0.0.0.0:0")?;
+        let listener = bind_listener()?;
         listener.set_nonblocking(true)?;
         let port = listener.local_addr()?.port();
         let status = Arc::new(Mutex::new(Status { listening: true, port, seconds_left: secs, ..Status::default() }));
@@ -196,6 +225,19 @@ impl std::fmt::Display for ProbeError {
     }
 }
 
+/// Tries each address (same network first) until one answers.
+pub fn probe_any(hosts: &[String], port: u16, token: &str) -> Result<(String, u64), ProbeError> {
+    let mut last = ProbeError::BadInput;
+    for host in order_by_subnet(hosts, &local_ipv4s()).iter().take(6) {
+        match probe(host, port, token) {
+            Ok(r) => return Ok(r),
+            Err(ProbeError::WrongCode) => return Err(ProbeError::WrongCode),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
 /// Phone side: connects and checks the one-time code. Returns the other
 /// device's name and the round-trip time in milliseconds.
 pub fn probe(host: &str, port: u16, token: &str) -> Result<(String, u64), ProbeError> {
@@ -233,6 +275,24 @@ mod tests {
     use super::*;
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn same_network_addresses_go_first() {
+        let ips: Vec<String> = ["192.168.1.20", "172.28.0.1", "192.168.137.1"].iter().map(|s| s.to_string()).collect();
+        let mine = ["192.168.137.55".parse().unwrap()];
+        assert_eq!(order_by_subnet(&ips, &mine), vec!["192.168.137.1", "192.168.1.20", "172.28.0.1"]);
+    }
+
+    #[test]
+    fn listeners_use_the_fixed_port_range() {
+        let a = bind_listener().unwrap();
+        let b = bind_listener().unwrap();
+        for l in [&a, &b] {
+            let p = l.local_addr().unwrap().port();
+            assert!((PORT_FIRST..=PORT_LAST).contains(&p));
+        }
+        assert_ne!(a.local_addr().unwrap().port(), b.local_addr().unwrap().port());
+    }
 
     #[test]
     fn private_ranges() {

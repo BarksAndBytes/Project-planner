@@ -94,6 +94,7 @@ struct NetCheckState(Mutex<Option<net::Check>>);
 #[serde(rename_all = "camelCase")]
 struct NetCheckInfo {
     ip: Option<String>,
+    ips: Vec<String>,
     port: u16,
     seconds: u64,
     qr: Option<String>,
@@ -142,13 +143,11 @@ async fn net_check_start(state: State<'_, NetCheckState>, token: String) -> Resu
     let name = device_name();
     let check = net::Check::start(&token, &name, net::LISTEN_SECS).map_err(|e| e.to_string())?;
     let port = check.status().port;
-    let ip = net::local_ipv4().map(|ip| ip.to_string());
-    let qr = match &ip {
-        Some(ip) => Some(qr::svg_data_url(&format!("wdcheck:1:{ip}:{port}:{token}"))?),
-        None => None,
-    };
+    let ips: Vec<String> = net::local_ipv4s().into_iter().map(|ip| ip.to_string()).collect();
+    let ip = ips.first().cloned();
+    let qr = if ips.is_empty() { None } else { Some(qr::svg_data_url(&format!("wdcheck:1:{}:{port}:{token}", ips.join(",")))?) };
     *state.0.lock().map_err(|_| "busy".to_string())? = Some(check);
-    Ok(NetCheckInfo { ip, port, seconds: net::LISTEN_SECS, qr, device_name: name })
+    Ok(NetCheckInfo { ip, ips, port, seconds: net::LISTEN_SECS, qr, device_name: name })
 }
 
 #[tauri::command]
@@ -173,8 +172,8 @@ async fn net_check_stop(state: State<'_, NetCheckState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn net_check_probe(host: String, port: u16, token: String) -> Result<ProbeResult, String> {
-    tauri::async_runtime::spawn_blocking(move || net::probe(&host, port, &token))
+async fn net_check_probe(hosts: Vec<String>, port: u16, token: String) -> Result<ProbeResult, String> {
+    tauri::async_runtime::spawn_blocking(move || net::probe_any(&hosts, port, &token))
         .await
         .map_err(|e| e.to_string())?
         .map(|(device_name, ms)| ProbeResult { device_name, ms })
@@ -248,7 +247,7 @@ async fn qr_svg(text: String) -> Result<String, String> {
 
 #[tauri::command]
 async fn pipe_listen(net: State<'_, Arc<SyncNet>>) -> Result<ListenInfo, String> {
-    let listener = std::net::TcpListener::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
+    let listener = net::bind_listener().map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     net.cancel.store(false, Ordering::Relaxed);
     *net.pipe.lock().map_err(|_| "busy")? = None;

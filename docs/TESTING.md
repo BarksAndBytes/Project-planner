@@ -7,6 +7,9 @@ Tick items off (or tell Claude what happened) as you go. Report anything odd wit
 ## Waiting for you
 
 ### Nov 30 changes
+- [ ] **Reinstall the newest Windows installer** (it now opens TCP ports 47100-47109 in Windows Firewall), then sync over the laptop's hotspot: the phone connects
+- [ ] Network check over the hotspot passes too
+- [ ] Uninstalling Work Dashboard removes the "Work Dashboard sync" firewall rule (Windows Security → Firewall → Advanced settings → Inbound rules)
 - [ ] Android: Scan code (Sync and Network check) opens the camera without crashing (fixed after the release-build switch)
 - [ ] Android: open Quick log, press the phone's Back button: the sheet closes and you stay on the same screen (also works for the delete confirmation and kiosk unlock)
 - [ ] After closing a sheet, Back still goes to the previous screen as before

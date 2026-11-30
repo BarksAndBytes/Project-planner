@@ -14,7 +14,7 @@ const tauri = () => globalThis.__TAURI__?.core;
 const ACCEPT_SECS = 120;
 
 export const SYNC_HELP = {
-  "timed-out": "No answer from the other device. Check both are on the same Wi-Fi (or the phone is on the computer's hotspot), and that Windows Firewall allowed Work Dashboard on private networks. Settings → Network check can confirm the network works.",
+  "timed-out": "No answer from the computer. Check both are on the same Wi-Fi (or the phone is on the computer's hotspot). If they are, Windows Firewall is the usual cause: install the newest Work Dashboard on the computer (its installer opens the sync ports, 47100-47109). Settings → Network check can confirm the connection.",
   refused: "The other device isn't waiting any more. Show a new code on it and scan again.",
   "wrong-code": "That code is no longer valid. Scan the code that's on the screen now.",
   "wrong-device": "The device that answered isn't the one in the QR code, so nothing was sent.",

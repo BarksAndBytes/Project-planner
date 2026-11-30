@@ -10,7 +10,7 @@ Work Dashboard keeps your data only on your own devices. Every release goes thro
 | 2 | No secrets in code | `.gitignore` blocks key files; GitHub secret scanning with push protection (enable in repo settings). |
 | 3 | Dependencies locked and audited | No runtime JavaScript dependencies. Rust: `tauri` only. Dependabot for npm, cargo and Actions. |
 | 4 | Signed builds | Tagged releases are signed in CI from repository secrets by a separate job (build jobs get no secrets) with a certificate fingerprint check ([docs/SIGNING.md](docs/SIGNING.md)). Windows installer unsigned until a free OSS certificate is arranged. |
-| 5 | Network lockdown | Strict CSP; only `core:default` permissions; static scan blocks `fetch`, WebSocket and external URLs in the screens. |
+| 5 | Network lockdown | Strict CSP; only `core:default` permissions; static scan blocks `fetch`, WebSocket and external URLs in the screens. Sync listens only on TCP 47100-47109, only while a code is shown, only answers private addresses; the Windows installer opens just those ports in the firewall (`src-tauri/wix/firewall.wxs`) and removes the rule on uninstall. |
 | 6 | Pairing and sync | Phase 2. |
 | 7 | Incoming data validated | Saved data is re-validated record by record on load (`store.load`). |
 | 8 | Export safety | Phase 3. |

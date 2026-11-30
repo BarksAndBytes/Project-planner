@@ -16,7 +16,7 @@
 
 export const PROTOCOL = 1;
 const MODES = ["sync", "invite", "join"];
-const QR_RE = /^wdsync:1:(sync|invite|join):((?:\d{1,3}(?:\.\d{1,3}){3},?){1,4}):(\d{1,5}):([A-Za-z0-9+/]{43}=):([0-9a-f]{32})$/;
+const QR_RE = /^wdsync:1:(sync|invite|join):((?:\d{1,3}(?:\.\d{1,3}){3},?){1,6}):(\d{1,5}):([A-Za-z0-9+/]{43}=):([0-9a-f]{32})$/;
 
 export const WORDS = [
   "amber", "anchor", "anvil", "apple", "arrow", "atlas", "autumn", "badge", "bagel", "banjo", "barn", "basil", "beacon", "beaver", "bench", "birch",
@@ -52,7 +52,7 @@ export function checkPhrase(handshakeHashHex) {
 }
 
 export function buildQr({ mode, ips, port, key, code }) {
-  return `wdsync:1:${mode}:${ips.slice(0, 4).join(",")}:${port}:${key}:${code}`;
+  return `wdsync:1:${mode}:${ips.slice(0, 6).join(",")}:${port}:${key}:${code}`;
 }
 
 export function parseQr(text) {

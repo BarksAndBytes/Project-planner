@@ -5,14 +5,15 @@
 import { h, fill, field } from "./dom.js";
 
 const tauri = () => globalThis.__TAURI__?.core;
-const PAYLOAD_RE = /^wdcheck:1:(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5}):([0-9a-f]{32})$/;
+const PAYLOAD_RE = /^wdcheck:1:((?:\d{1,3}(?:\.\d{1,3}){3},?){1,6}):(\d{1,5}):([0-9a-f]{32})$/;
 
 export function parseCheckPayload(text) {
   const m = PAYLOAD_RE.exec(String(text ?? "").trim());
   if (!m) return null;
   const port = Number(m[2]);
-  if (port < 1 || port > 65535 || m[1].split(".").some((o) => Number(o) > 255)) return null;
-  return { host: m[1], port, token: m[3] };
+  const hosts = m[1].split(",").filter(Boolean);
+  if (port < 1 || port > 65535 || hosts.some((ip) => ip.split(".").some((o) => Number(o) > 255))) return null;
+  return { hosts, port, token: m[3] };
 }
 
 function randomToken() {
@@ -22,7 +23,7 @@ function randomToken() {
 }
 
 export const PROBE_HELP = {
-  "timed-out": "No answer. Either this network stops devices from reaching each other (called client isolation, common on company Wi-Fi), or Windows Firewall blocked the app. On the computer: make sure you allowed Work Dashboard when Windows asked, and that the Wi-Fi is set to a Private network. If it still fails, use the computer's hotspot for syncing on this network.",
+  "timed-out": "No answer. Most often Windows Firewall is blocking it: reinstall the newest Work Dashboard (its installer opens the sync ports, 47100-47109), or set the network to Private in Windows settings. Otherwise this network stops devices from reaching each other (client isolation, common on company Wi-Fi): use the computer's hotspot instead.",
   refused: "The computer isn't listening any more. Start the check again on the computer and scan the new code.",
   "wrong-code": "Reached a device, but the code didn't match. Scan the code that's on the computer's screen now.",
   "not-local": "That address isn't on a local network, so the app won't connect to it.",
@@ -56,7 +57,7 @@ export function netcheckView({ isAndroid }) {
       fill(hostBox,
         h("p", {}, "On the phone, open Settings → Network check → Scan code."),
         h("img", { class: "qr", src: info.qr, alt: `Network check code for ${info.ip} port ${info.port}`, width: 240, height: 240 }),
-        h("p", { class: "small muted" }, `Or type on the phone: ${info.ip}  port ${info.port}  code ${CURRENT.token}`),
+        h("p", { class: "small muted" }, `Or type on the phone: ${info.ips.join(" or ")}  port ${info.port}  code ${CURRENT.token}`),
         status, timer,
         h("div", { class: "actions" },
           h("button", { class: "btn", onclick: async () => { stopPolling(); await t.invoke("net_check_stop"); fill(hostBox, startButton()); } }, "Stop")));
@@ -84,7 +85,7 @@ export function netcheckView({ isAndroid }) {
 
   // ---- This device connects (normally the phone) -------------------------
   async function probe(target) {
-    fill(clientBox, h("p", { class: "muted" }, `Connecting to ${target.host}:${target.port}…`));
+    fill(clientBox, h("p", { class: "muted" }, `Connecting to ${target.hosts.join(" or ")} port ${target.port}…`));
     try {
       const r = await t.invoke("net_check_probe", target);
       fill(clientBox,

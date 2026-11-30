@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use snow::{Builder, TransportState};
 
-use crate::net::is_private;
+use crate::net::{is_private, local_ipv4s, order_by_subnet};
 
 const PARAMS: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
 const MAX_FRAME: usize = 65535;
@@ -94,7 +94,7 @@ impl Pipe {
     /// Connects to the first of `ips` that answers on `port` (phone side).
     pub fn connect(ips: &[String], port: u16, private_key: &[u8]) -> io::Result<Pipe> {
         let mut last = err("no address to try");
-        for ip in ips.iter().take(4) {
+        for ip in order_by_subnet(ips, &local_ipv4s()).iter().take(6) {
             let ip: IpAddr = match ip.parse() {
                 Ok(ip) if is_private(ip) => ip,
                 _ => continue,

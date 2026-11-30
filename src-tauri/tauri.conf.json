@@ -24,7 +24,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["msi"],
+    "targets": [
+      "msi"
+    ],
     "category": "Productivity",
     "shortDescription": "Personal project dashboard",
     "icon": [
@@ -33,6 +35,16 @@
       "icons/128x128@2x.png",
       "icons/icon.png",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "wix": {
+        "fragmentPaths": [
+          "wix/firewall.wxs"
+        ],
+        "componentRefs": [
+          "WdFirewallComponent"
+        ]
+      }
+    }
   }
 }
