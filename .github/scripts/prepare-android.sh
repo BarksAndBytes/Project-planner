@@ -31,6 +31,25 @@ if ! grep -q 'android.speech.action.RECOGNIZE_SPEECH' "$manifest"; then
   awk -v q="$q" '/<application/ && !done { print q; done=1 } { print }' "$manifest" > "$manifest.tmp" && mv "$manifest.tmp" "$manifest"
 fi
 grep -q 'RECOGNIZE_SPEECH' "$manifest" || { echo "::error::could not add speech queries"; exit 1; }
-# 5. App icon (launcher, round and adaptive), replacing the template's defaults.
+# 5. Release builds: turn off R8 code shrinking. It strips classes that the
+#    camera scanner (ML Kit / CameraX) and the Tauri plugins load by
+#    reflection, which crashed the QR scanner (NullPointerException in
+#    BarcodeScannerPlugin). Keep rules are added too, in case shrinking is
+#    turned back on later.
+gradle="$gen/app/build.gradle.kts"
+if grep -q 'isMinifyEnabled = true' "$gradle"; then
+  sed -i 's/isMinifyEnabled = true/isMinifyEnabled = false/' "$gradle"
+fi
+grep -q 'isMinifyEnabled = true' "$gradle" && { echo "::error::could not turn off minify"; exit 1; }
+cat >> "$gen/app/proguard-rules.pro" <<'RULES'
+-keep class app.tauri.** { *; }
+-keep class io.github.barksandbytes.workdashboard.** { *; }
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.** { *; }
+-keep class androidx.camera.** { *; }
+-dontwarn com.google.mlkit.**
+RULES
+
+# 6. App icon (launcher, round and adaptive), replacing the template's defaults.
 cp -R src-tauri/android/res/. "$gen/app/src/main/res/"
 echo "Android project prepared."
