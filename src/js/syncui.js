@@ -116,7 +116,7 @@ export function syncView(store, { deviceId, isAndroid, confirm, hold = (fn) => f
       status.textContent = "Waiting for the phone…";
       const peer = await t.invoke("pipe_accept", { timeoutSecs: ACCEPT_SECS });
       const phrase = checkPhrase(peer.handshakeHash);
-      if (mode === "join") {
+      if (mode === "join" || !store.get("devices", deviceId)) {
         fill(extra, h("p", {}, "Check phrase (the phone will ask you to compare):"), h("p", { class: "phrase" }, phrase));
       }
       status.textContent = "Connected. Syncing…";
@@ -124,7 +124,7 @@ export function syncView(store, { deviceId, isAndroid, confirm, hold = (fn) => f
         pipe: nativePipe(t, peer), store, mode, code, me: self,
         confirmPhrase: (p, name) => askPhrase(extra, p, name),
       });
-      done(`✓ ${mode === "sync" ? "Synced with" : "Added"} ${result.peer.name}. ${result.received} change(s) received.`);
+      done(`✓ ${result.mode === "sync" ? "Synced with" : result.mode === "join" ? "Joined the sync group with" : "Added"} ${result.peer.name}. ${result.received} change(s) received.`);
     } catch (err) {
       failed(err);
     } finally {
@@ -147,15 +147,16 @@ export function syncView(store, { deviceId, isAndroid, confirm, hold = (fn) => f
       const self = await me();
       const peer = await t.invoke("pipe_connect", { ips: qr.ips, port: qr.port });
       const phrase = checkPhrase(peer.handshakeHash);
-      if (qr.mode === "invite") {
-        fill(extra, h("p", {}, "Check that the computer shows the same words, then confirm there:"), h("p", { class: "phrase" }, phrase));
+      const pairing = qr.mode !== "sync" || !store.get("devices", deviceId);
+      if (pairing) {
+        fill(extra, h("p", {}, "Check phrase: the computer shows the same words."), h("p", { class: "phrase" }, phrase));
       }
-      status.textContent = qr.mode === "invite" ? "Waiting for the computer to confirm…" : "Syncing…";
+      status.textContent = pairing ? "Compare the words, then confirm on whichever screen asks…" : "Syncing…";
       const result = await runScanner({
         pipe: nativePipe(t, peer), store, qr, me: self,
         confirmPhrase: (p, name) => askPhrase(extra, p, name),
       });
-      done(`✓ ${qr.mode === "sync" ? "Synced with" : qr.mode === "join" ? "Added" : "Joined the sync group with"} ${result.peer.name}. ${result.received} change(s) received.`);
+      done(`✓ ${result.mode === "sync" ? "Synced with" : result.mode === "join" ? "Added" : "Joined the sync group with"} ${result.peer.name}. ${result.received} change(s) received.`);
     } catch (err) {
       failed(err);
     } finally {

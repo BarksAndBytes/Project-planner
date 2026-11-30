@@ -162,3 +162,46 @@ test("the store refuses local edits when the guard says the device is view-only"
   assert.ok(createGroup(pc.store, pc.me)); // device list still writable by sync flows
   assert.ok(new SyncError("x") instanceof Error);
 });
+
+test("a phone with no group can scan the computer's Sync now code: it joins, after the computer confirms", async () => {
+  const pc = dev("pc", "computer");
+  const phone = dev("phone", "phone");
+  createGroup(pc.store, pc.me);
+  pc.store.create("projects", { name: "On the PC" });
+  let asked = 0;
+  const p = pipes(phone.me.publicKey, pc.me.publicKey);
+  const code = randomCode();
+  const qr = parseQr(buildQr({ mode: "sync", ips: ["192.168.137.1"], port: 47100, key: pc.me.publicKey, code }));
+  const [a, b] = await Promise.allSettled([
+    runScanner({ pipe: p.scanner, store: phone.store, qr, me: phone.me, confirmPhrase: async () => true }),
+    runShower({ pipe: p.shower, store: pc.store, mode: "sync", code, me: pc.me, confirmPhrase: async () => { asked++; return true; } }),
+  ]);
+  assert.equal(a.status, "fulfilled", a.reason?.message);
+  assert.equal(b.status, "fulfilled", b.reason?.message);
+  assert.equal(asked, 1, "the computer must confirm the check phrase");
+  assert.deepEqual(projectNames(phone.store), ["On the PC"]);
+  assert.equal(phone.store.list("devices").length, 2);
+});
+
+test("first pairing from a new computer's Join code: the phone starts the group", async () => {
+  const pc = dev("pc", "computer");
+  const phone = dev("phone", "phone");
+  phone.store.create("projects", { name: "On the phone" });
+  pc.store.create("projects", { name: "On the PC" });
+  const [a, b] = await session({ scanner: phone, shower: pc, mode: "join" });
+  assert.equal(a.status, "fulfilled", a.reason?.message);
+  assert.equal(b.status, "fulfilled", b.reason?.message);
+  for (const s of [pc.store, phone.store]) {
+    assert.deepEqual(projectNames(s), ["On the PC", "On the phone"]);
+    assert.equal(s.list("devices").length, 2);
+  }
+});
+
+test("a rejected phrase when joining via Sync now adds nobody", async () => {
+  const pc = dev("pc", "computer");
+  const phone = dev("phone", "phone");
+  createGroup(pc.store, pc.me);
+  const [, b] = await session({ scanner: phone, shower: pc, mode: "sync", confirm: false });
+  assert.equal(b.reason.code, "phrase-rejected");
+  assert.equal(pc.store.list("devices").length, 1);
+});

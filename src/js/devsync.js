@@ -132,26 +132,30 @@ function mergeFrom(store, data) {
  */
 export async function runScanner({ pipe, store, qr, me, confirmPhrase, showPhrase = () => {} }) {
   if (pipe.peerKey !== qr.key) await fail(pipe, "wrong-device", "The device that answered isn't the one in the QR code.");
-  const member = inGroup(store, me);
-  if (qr.mode === "sync") {
-    if (!member) throw new SyncError("not-in-group", "This device isn't in a sync group yet. Join one first.");
-    const peer = memberByKey(store, pipe.peerKey);
-    if (!peer) throw new SyncError("not-member", "That device isn't in your sync group (it may have been removed).");
+  let mode = qr.mode;
+  // Make the first pairing work whichever code the computer shows:
+  // - a member's Sync now code scanned by a phone with no group: join it (the
+  //   computer asks its user to confirm the check phrase, as for Add a phone);
+  // - a new computer's Join code scanned by a phone with no group: the phone
+  //   starts the group, then adds the computer (the phone confirms the phrase).
+  if (mode === "sync" && !inGroup(store, me)) mode = "invite";
+  if (mode === "join" && !inGroup(store, me)) createGroup(store, me);
+  if (mode === "sync" && !memberByKey(store, pipe.peerKey)) {
+    await fail(pipe, "not-member", "That device isn't in your sync group (it may have been removed). Add it again with Add a phone.");
   }
-  if (qr.mode === "join" && !member) throw new SyncError("not-in-group", "Only a device that's already in the sync group can add a new one.");
-  if (qr.mode === "invite" && member) throw new SyncError("already-in-group", "This device is already in a sync group.");
+  if (mode === "invite" && inGroup(store, me)) await fail(pipe, "already-in-group", "This phone is already in a sync group. On the computer, use Sync now.");
 
-  await pipe.send({ t: "hello", v: PROTOCOL, mode: qr.mode, code: qr.code, device: { id: me.id, name: me.name, kind: me.kind }, vv: store.versionVector() });
+  await pipe.send({ t: "hello", v: PROTOCOL, mode, code: qr.code, device: { id: me.id, name: me.name, kind: me.kind }, vv: store.versionVector() });
   const hello = await recvType(pipe, "hello");
   const peer = cleanDevice(hello.device);
   const phrase = checkPhrase(pipe.handshakeHash);
 
-  if (qr.mode === "sync") {
+  if (mode === "sync") {
     const rec = memberByKey(store, pipe.peerKey);
     if (rec.id !== peer.id) await fail(pipe, "not-member", "Device identity doesn't match the sync group.");
-  } else if (qr.mode === "invite") {
+  } else if (mode === "invite") {
     showPhrase(phrase, peer.name); // the other device's user confirmed before answering
-  } else if (qr.mode === "join") {
+  } else if (mode === "join") {
     const ok = await confirmPhrase(phrase, peer.name);
     if (!ok) await fail(pipe, "phrase-rejected", "The check phrase was not confirmed.");
     addMember(store, me, peer, pipe.peerKey);
@@ -163,7 +167,7 @@ export async function runScanner({ pipe, store, qr, me, confirmPhrase, showPhras
   await pipe.send({ t: "done" });
   if (!inGroup(store, me)) throw new SyncError("join-failed", "Joining didn't complete. Try again.");
   store.setLastSync(peer.id, new Date().toISOString());
-  return { peer, mode: qr.mode, received: result.applied, dropped: result.dropped };
+  return { peer, mode, received: result.applied, dropped: result.dropped };
 }
 
 // ---- Code-showing side (computer, tablet, kiosk) ------------------------------
@@ -178,14 +182,17 @@ export async function runShower({ pipe, store, mode, code, me, confirmPhrase, sh
   if (!MODES.includes(mode)) throw new SyncError("bad-mode");
   const hello = await recvType(pipe, "hello");
   if (hello.v !== PROTOCOL) await fail(pipe, "version", "The two devices run incompatible versions. Update both.");
-  if (hello.mode !== mode || hello.code !== code) await fail(pipe, "wrong-code", "That code is no longer valid. Scan the code on the screen now.");
+  if (hello.code !== code) await fail(pipe, "wrong-code", "That code is no longer valid. Scan the code on the screen now.");
+  // A phone with no group that scans Sync now joins instead (with the check phrase).
+  if (mode === "sync" && hello.mode === "invite") mode = "invite";
+  if (hello.mode !== mode) await fail(pipe, "wrong-code", "That code is for a different step. Scan the code on the screen now.");
   const peer = cleanDevice(hello.device);
   const phrase = checkPhrase(pipe.handshakeHash);
 
   if (mode === "sync") {
     const rec = memberByKey(store, pipe.peerKey);
     if (!inGroup(store, me)) await fail(pipe, "not-in-group", "The other device isn't in a sync group.");
-    if (!rec || rec.id !== peer.id) await fail(pipe, "not-member", "This phone isn't in the sync group (it may have been removed).");
+    if (!rec || rec.id !== peer.id) await fail(pipe, "not-member", "This phone isn't in the sync group (it may have been removed). Add it again with Add a phone.");
   } else if (mode === "invite") {
     if (!inGroup(store, me)) await fail(pipe, "not-in-group", "This device isn't in a sync group.");
     const ok = await confirmPhrase(phrase, peer.name);
