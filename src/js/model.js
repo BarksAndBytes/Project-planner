@@ -277,6 +277,8 @@ export function normalizeDevice(input) {
       kioskMode: input.kioskMode === true,
       publicKey,
       addedBy: input.addedBy ? str(input.addedBy, 64) : null,
+      // Onion address for sync from anywhere (computers that turned it on).
+      onion: /^[a-z2-7]{56}$/.test(input.onion ?? "") ? input.onion : null,
     },
     errors,
   };

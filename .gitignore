@@ -13,3 +13,6 @@ dist/
 *.p12
 .env
 .env.*
+
+# Tor for Windows, downloaded and signature-checked by CI (.github/scripts/fetch-tor-windows.sh).
+src-tauri/tor-win/

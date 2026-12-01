@@ -13,10 +13,17 @@
 //   join   - the device showing the code is new; the scanner is a member.
 // For invite/join, the member confirms a 4-word check phrase that both
 // screens derive from the handshake, which stops a swapped QR code.
+//
+// A fourth mode, remote, needs no code: a phone reaches a computer in its
+// sync group through the computer's onion address (sync from anywhere).
+// Only an existing member's identity key is accepted, so no code is needed.
+// The QR code also carries the onion address, so a scan works when the two
+// devices can't reach each other directly.
 
 export const PROTOCOL = 1;
 const MODES = ["sync", "invite", "join"];
-const QR_RE = /^wdsync:1:(sync|invite|join):((?:\d{1,3}(?:\.\d{1,3}){3},?){1,6}):(\d{1,5}):([A-Za-z0-9+/]{43}=):([0-9a-f]{32})$/;
+const QR_RE = /^wdsync:1:(sync|invite|join):((?:\d{1,3}(?:\.\d{1,3}){3},?){0,6}):(\d{1,5}):([A-Za-z0-9+/]{43}=):([0-9a-f]{32})(?::([a-z2-7]{56}))?$/;
+export const ONION_RE = /^[a-z2-7]{56}$/;
 
 export const WORDS = [
   "amber", "anchor", "anvil", "apple", "arrow", "atlas", "autumn", "badge", "bagel", "banjo", "barn", "basil", "beacon", "beaver", "bench", "birch",
@@ -51,8 +58,9 @@ export function checkPhrase(handshakeHashHex) {
   return [0, 2, 4, 6].map((i) => WORDS[parseInt(h.slice(i, i + 2), 16)]).join(" - ");
 }
 
-export function buildQr({ mode, ips, port, key, code }) {
-  return `wdsync:1:${mode}:${ips.slice(0, 6).join(",")}:${port}:${key}:${code}`;
+export function buildQr({ mode, ips, port, key, code, onion = null }) {
+  const host = onion ? String(onion).replace(/\.onion$/, "") : "";
+  return `wdsync:1:${mode}:${ips.slice(0, 6).join(",")}:${port}:${key}:${code}${ONION_RE.test(host) ? `:${host}` : ""}`;
 }
 
 export function parseQr(text) {
@@ -61,7 +69,8 @@ export function parseQr(text) {
   const ips = m[2].split(",").filter(Boolean);
   const port = Number(m[3]);
   if (port < 1 || port > 65535 || ips.some((ip) => ip.split(".").some((o) => Number(o) > 255))) return null;
-  return { mode: m[1], ips, port, key: m[4], code: m[5] };
+  if (!ips.length && !m[6]) return null;
+  return { mode: m[1], ips, port, key: m[4], code: m[5], onion: m[6] ?? null };
 }
 
 export function randomCode() {
@@ -133,6 +142,9 @@ function mergeFrom(store, data) {
 export async function runScanner({ pipe, store, qr, me, confirmPhrase, showPhrase = () => {} }) {
   if (pipe.peerKey !== qr.key) await fail(pipe, "wrong-device", "The device that answered isn't the one in the QR code.");
   let mode = qr.mode;
+  if (mode === "remote" && !(inGroup(store, me) && memberByKey(store, pipe.peerKey))) {
+    await fail(pipe, "not-member", "That device isn't in your sync group any more.");
+  }
   // Make the first pairing work whichever code the computer shows:
   // - a member's Sync now code scanned by a phone with no group: join it (the
   //   computer asks its user to confirm the check phrase, as for Add a phone);
@@ -145,12 +157,12 @@ export async function runScanner({ pipe, store, qr, me, confirmPhrase, showPhras
   }
   if (mode === "invite" && inGroup(store, me)) await fail(pipe, "already-in-group", "This phone is already in a sync group. On the computer, use Sync now.");
 
-  await pipe.send({ t: "hello", v: PROTOCOL, mode, code: qr.code, device: { id: me.id, name: me.name, kind: me.kind }, vv: store.versionVector() });
+  await pipe.send({ t: "hello", v: PROTOCOL, mode, code: mode === "remote" ? "" : qr.code, device: { id: me.id, name: me.name, kind: me.kind }, vv: store.versionVector() });
   const hello = await recvType(pipe, "hello");
   const peer = cleanDevice(hello.device);
   const phrase = checkPhrase(pipe.handshakeHash);
 
-  if (mode === "sync") {
+  if (mode === "sync" || mode === "remote") {
     const rec = memberByKey(store, pipe.peerKey);
     if (rec.id !== peer.id) await fail(pipe, "not-member", "Device identity doesn't match the sync group.");
   } else if (mode === "invite") {
@@ -179,17 +191,21 @@ export async function runScanner({ pipe, store, qr, me, confirmPhrase, showPhras
  * @param showPhrase(phrase, peerName)    -> called when the scanner confirms (join)
  */
 export async function runShower({ pipe, store, mode, code, me, confirmPhrase, showPhrase = () => {} }) {
-  if (!MODES.includes(mode)) throw new SyncError("bad-mode");
+  if (!MODES.includes(mode) && mode !== "remote") throw new SyncError("bad-mode");
   const hello = await recvType(pipe, "hello");
   if (hello.v !== PROTOCOL) await fail(pipe, "version", "The two devices run incompatible versions. Update both.");
-  if (hello.code !== code) await fail(pipe, "wrong-code", "That code is no longer valid. Scan the code on the screen now.");
+  // A member syncing from anywhere may arrive while Sync now is on screen.
+  if (hello.mode === "remote" && mode === "sync") mode = "remote";
+  if (hello.mode === "remote" && mode !== "remote") await fail(pipe, "busy", "That computer is adding a device right now. Try again in a minute.");
+  if (mode === "remote" && hello.mode !== "remote") await fail(pipe, "wrong-code", "Scan the code on the screen now.");
+  if (mode !== "remote" && (typeof code !== "string" || hello.code !== code)) await fail(pipe, "wrong-code", "That code is no longer valid. Scan the code on the screen now.");
   // A phone with no group that scans Sync now joins instead (with the check phrase).
   if (mode === "sync" && hello.mode === "invite") mode = "invite";
   if (hello.mode !== mode) await fail(pipe, "wrong-code", "That code is for a different step. Scan the code on the screen now.");
   const peer = cleanDevice(hello.device);
   const phrase = checkPhrase(pipe.handshakeHash);
 
-  if (mode === "sync") {
+  if (mode === "sync" || mode === "remote") {
     const rec = memberByKey(store, pipe.peerKey);
     if (!inGroup(store, me)) await fail(pipe, "not-in-group", "The other device isn't in a sync group.");
     if (!rec || rec.id !== peer.id) await fail(pipe, "not-member", "This phone isn't in the sync group (it may have been removed). Add it again with Add a phone.");

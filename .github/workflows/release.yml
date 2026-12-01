@@ -19,10 +19,30 @@ permissions:
   contents: read
 
 jobs:
+  # Tor for the Windows build (sync from anywhere), signature-checked.
+  tor-windows:
+    name: Fetch Tor for Windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/scripts
+      - run: .github/scripts/fetch-tor-windows.sh tor-win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tor-windows
+          path: tor-win/
+          if-no-files-found: error
+
   windows:
+    needs: tor-windows
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: tor-windows
+          path: src-tauri/tor-win
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -59,6 +79,8 @@ jobs:
           .github/scripts/run-logged.sh npx tauri android init --ci
           .github/scripts/prepare-android.sh
           .github/scripts/run-logged.sh npx tauri android build --apk --ci
+          apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)
+          unzip -l "$apk" | grep 'lib/.*/libtor.so' || { echo "::error::Tor is missing from the APK"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: android-unsigned

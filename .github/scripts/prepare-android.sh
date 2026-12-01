@@ -50,6 +50,38 @@ cat >> "$gen/app/proguard-rules.pro" <<'RULES'
 -dontwarn com.google.mlkit.**
 RULES
 
-# 6. App icon (launcher, round and adaptive), replacing the template's defaults.
+# 6. Tor for sync from anywhere: Briar's tor-android build ships tor as
+#    <abi>/libtor.so in a plain JAR. Unpack it into a generated jniLibs
+#    folder so Android installs it next to the app's own library, and keep
+#    native libraries extracted on install (legacy packaging), because the
+#    app runs libtor.so as a program from that folder.
+if ! grep -q 'extractTorLibs' "$gradle"; then
+  cat >> "$gradle" <<'GRADLE'
+
+// ---- Tor (added by .github/scripts/prepare-android.sh) ----
+val torNative: Configuration by configurations.creating
+torNative.isTransitive = false
+dependencies {
+    torNative("org.briarproject:tor-android:0.4.9.12")
+}
+val torJniDir = layout.buildDirectory.dir("generated/torJniLibs")
+val extractTorLibs by tasks.registering(Copy::class) {
+    from({ torNative.files.map { zipTree(it) } }) { include("*/libtor.so") }
+    into(torJniDir)
+}
+android {
+    sourceSets["main"].jniLibs.srcDir(torJniDir)
+    packaging { jniLibs { useLegacyPackaging = true } }
+}
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }
+    .configureEach { dependsOn(extractTorLibs) }
+GRADLE
+fi
+grep -q 'extractTorLibs' "$gradle" || { echo "::error::could not add Tor to the Android build"; exit 1; }
+if grep -q 'extractNativeLibs="false"' "$manifest"; then
+  sed -i 's/extractNativeLibs="false"/extractNativeLibs="true"/' "$manifest"
+fi
+
+# 7. App icon (launcher, round and adaptive), replacing the template's defaults.
 cp -R src-tauri/android/res/. "$gen/app/src/main/res/"
 echo "Android project prepared."

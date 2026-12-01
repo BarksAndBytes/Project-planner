@@ -9,7 +9,9 @@ mod exports;
 mod net;
 mod pipe;
 mod qr;
+mod socks;
 mod storage;
+mod tor;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -190,6 +192,16 @@ struct SyncNet {
     listener: Mutex<Option<std::net::TcpListener>>,
     pipe: Mutex<Option<pipe::Pipe>>,
     cancel: AtomicBool,
+    /// Sessions arriving through this computer's onion service (while Tor runs).
+    onion: Mutex<Option<Arc<pipe::OnionInbox>>>,
+    /// Identity keys of the other group members, kept across Tor restarts.
+    members: Mutex<Vec<Vec<u8>>>,
+}
+
+impl SyncNet {
+    fn inbox(&self) -> Option<Arc<pipe::OnionInbox>> {
+        self.onion.lock().ok().and_then(|g| g.clone())
+    }
 }
 
 #[derive(Serialize)]
@@ -204,6 +216,8 @@ struct IdentityInfo {
 struct ListenInfo {
     ips: Vec<String>,
     port: u16,
+    /// This computer's onion address, when sync from anywhere is on.
+    onion: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -246,14 +260,19 @@ async fn qr_svg(text: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn pipe_listen(net: State<'_, Arc<SyncNet>>) -> Result<ListenInfo, String> {
+async fn pipe_listen(net: State<'_, Arc<SyncNet>>, tor_state: State<'_, TorState>) -> Result<ListenInfo, String> {
     let listener = net::bind_listener().map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     net.cancel.store(false, Ordering::Relaxed);
     *net.pipe.lock().map_err(|_| "busy")? = None;
     *net.listener.lock().map_err(|_| "busy")? = Some(listener);
     let ips = net::local_ipv4s().into_iter().map(|ip| ip.to_string()).collect();
-    Ok(ListenInfo { ips, port })
+    // While a code is on screen, a new device may also arrive over Tor.
+    let onion = tor_state.0.lock().map_err(|_| "busy")?.as_ref().and_then(|rt| rt.tor.onion());
+    if let (Some(inbox), Some(_)) = (net.inbox(), &onion) {
+        inbox.open.store(true, Ordering::Relaxed);
+    }
+    Ok(ListenInfo { ips, port, onion })
 }
 
 #[tauri::command]
@@ -267,7 +286,10 @@ async fn pipe_accept<R: Runtime>(
     let listener = net.listener.lock().map_err(|_| "busy")?.take().ok_or("not listening")?;
     let shared = Arc::clone(net.inner());
     let timeout = Duration::from_secs(timeout_secs.clamp(5, 600));
-    let pipe = tauri::async_runtime::spawn_blocking(move || pipe::accept_one(listener, &private, timeout, &shared.cancel))
+    let inbox = net.inbox();
+    let pipe = tauri::async_runtime::spawn_blocking(move || {
+        pipe::accept_one(listener, &private, timeout, &shared.cancel, || inbox.as_ref().and_then(|i| i.take()))
+    })
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| match e.kind() {
@@ -335,9 +357,199 @@ async fn pipe_recv(net: State<'_, Arc<SyncNet>>, timeout_secs: u64) -> Result<St
 #[tauri::command]
 async fn pipe_close(net: State<'_, Arc<SyncNet>>) -> Result<(), String> {
     net.cancel.store(true, Ordering::Relaxed);
+    if let Some(inbox) = net.inbox() {
+        inbox.open.store(false, Ordering::Relaxed);
+    }
     *net.listener.lock().map_err(|_| "busy")? = None;
     *net.pipe.lock().map_err(|_| "busy")? = None;
     Ok(())
+}
+
+// ---- Sync from anywhere (Tor) ----------------------------------------------------
+
+struct TorRuntime {
+    tor: tor::Tor,
+    inbox: Option<Arc<pipe::OnionInbox>>,
+}
+
+#[derive(Default)]
+struct TorState(Mutex<Option<TorRuntime>>);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TorStatus {
+    running: bool,
+    percent: u8,
+    onion: Option<String>,
+    problem: Option<String>,
+}
+
+/// Where the Tor program was installed with the app.
+fn tor_binary<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    #[cfg(windows)]
+    {
+        app.path().resolve("tor-win/tor.exe", tauri::path::BaseDirectory::Resource).map_err(|e| e.to_string())
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        let maps = std::fs::read_to_string("/proc/self/maps").map_err(|e| e.to_string())?;
+        tor::native_lib_dir_from_maps(&maps, "libwork_dashboard_lib.so").map(|d| d.join("libtor.so")).ok_or_else(|| "tor-missing".to_string())
+    }
+    #[cfg(not(any(windows, target_os = "android")))]
+    {
+        let _ = app;
+        Ok(PathBuf::from("tor"))
+    }
+}
+
+fn tor_status_of(rt: Option<&mut TorRuntime>) -> TorStatus {
+    match rt {
+        None => TorStatus { running: false, percent: 0, onion: None, problem: None },
+        Some(rt) => {
+            let p = rt.tor.progress();
+            TorStatus {
+                running: !p.exited,
+                percent: p.percent,
+                onion: if rt.inbox.is_some() { rt.tor.onion() } else { None },
+                problem: if p.exited { Some(p.problem.unwrap_or_else(|| "Tor stopped.".into())) } else { p.problem },
+            }
+        }
+    }
+}
+
+/// Starts Tor. `host`: also publish this device's onion service, so the
+/// other devices can reach it from anywhere (computers).
+#[tauri::command]
+async fn tor_start<R: Runtime>(
+    app: AppHandle<R>,
+    identity: State<'_, IdentityState>,
+    tor_state: State<'_, TorState>,
+    net: State<'_, Arc<SyncNet>>,
+    host: bool,
+) -> Result<TorStatus, String> {
+    let mut slot = tor_state.0.lock().map_err(|_| "busy")?;
+    if let Some(rt) = slot.as_mut() {
+        if !rt.tor.progress().exited {
+            return Ok(tor_status_of(Some(rt)));
+        }
+    }
+    *slot = None;
+    let binary = tor_binary(&app)?;
+    if !binary.is_file() && binary.is_absolute() {
+        return Err("tor-missing".into());
+    }
+    let inbox = if host {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+        let private = with_identity(&app, &identity, |id| id.private().to_vec())?;
+        let inbox = Arc::new(pipe::OnionInbox::default());
+        inbox.set_members(net.members.lock().map_err(|_| "busy")?.clone());
+        let serving = Arc::clone(&inbox);
+        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+        std::thread::spawn(move || pipe::serve_onion(listener, private, serving));
+        Some((port, inbox))
+    } else {
+        None
+    };
+    let cfg = tor::TorConfig {
+        binary,
+        dir: data_dir(&app)?.join("tor"),
+        socks_port: tor::free_local_port().map_err(|e| e.to_string())?,
+        service_port: inbox.as_ref().map(|(p, _)| *p),
+        owner_pid: std::process::id(),
+    };
+    let started = tor::Tor::start(&cfg);
+    let inbox = inbox.map(|(_, i)| i);
+    let tor = match started {
+        Ok(t) => t,
+        Err(e) => {
+            if let Some(i) = &inbox {
+                i.stop.store(true, Ordering::Relaxed);
+            }
+            return Err(if e.kind() == std::io::ErrorKind::NotFound { "tor-missing".into() } else { e.to_string() });
+        }
+    };
+    *net.onion.lock().map_err(|_| "busy")? = inbox.clone();
+    *slot = Some(TorRuntime { tor, inbox });
+    Ok(tor_status_of(slot.as_mut()))
+}
+
+#[tauri::command]
+async fn tor_status(tor_state: State<'_, TorState>) -> Result<TorStatus, String> {
+    let mut slot = tor_state.0.lock().map_err(|_| "busy")?;
+    Ok(tor_status_of(slot.as_mut()))
+}
+
+#[tauri::command]
+async fn tor_stop(tor_state: State<'_, TorState>, net: State<'_, Arc<SyncNet>>) -> Result<(), String> {
+    let rt = tor_state.0.lock().map_err(|_| "busy")?.take();
+    if let Some(mut rt) = rt {
+        if let Some(i) = &rt.inbox {
+            i.stop.store(true, Ordering::Relaxed);
+        }
+        rt.tor.stop();
+    }
+    *net.onion.lock().map_err(|_| "busy")? = None;
+    Ok(())
+}
+
+/// The identity keys (base64) of the other devices in the sync group: only
+/// these may start a sync through the onion service.
+#[tauri::command]
+async fn tor_set_members(net: State<'_, Arc<SyncNet>>, keys: Vec<String>) -> Result<(), String> {
+    let keys: Vec<Vec<u8>> = keys.iter().take(64).filter_map(|k| b64_decode(k).ok()).filter(|k| k.len() == 32).collect();
+    if let Some(i) = net.inbox() {
+        i.set_members(keys.clone());
+    }
+    *net.members.lock().map_err(|_| "busy")? = keys;
+    Ok(())
+}
+
+/// A group member that connected over Tor and is waiting to sync, if any.
+/// Its pipe becomes the current one (pipe_send / pipe_recv).
+#[tauri::command]
+async fn tor_take_incoming(net: State<'_, Arc<SyncNet>>) -> Result<Option<PeerInfo>, String> {
+    let Some(inbox) = net.inbox() else { return Ok(None) };
+    let mut slot = net.pipe.lock().map_err(|_| "busy")?;
+    if slot.is_some() {
+        return Ok(None);
+    }
+    Ok(inbox.take().map(|pipe| {
+        let info = peer_info(&pipe);
+        *slot = Some(pipe);
+        info
+    }))
+}
+
+/// Connects to another device's onion address through Tor (phone side).
+#[tauri::command]
+async fn pipe_connect_onion<R: Runtime>(
+    app: AppHandle<R>,
+    identity: State<'_, IdentityState>,
+    tor_state: State<'_, TorState>,
+    net: State<'_, Arc<SyncNet>>,
+    onion: String,
+) -> Result<PeerInfo, String> {
+    if !tor::valid_onion(&onion) {
+        return Err("bad onion address".into());
+    }
+    let host = if onion.ends_with(".onion") { onion } else { format!("{onion}.onion") };
+    let socks_port = tor_state.0.lock().map_err(|_| "busy")?.as_ref().map(|rt| rt.tor.socks_port).ok_or("tor-down")?;
+    let private = with_identity(&app, &identity, |id| id.private().to_vec())?;
+    let pipe = tauri::async_runtime::spawn_blocking(move || {
+        let proxy = std::net::SocketAddr::from(([127, 0, 0, 1], socks_port));
+        let stream = socks::connect(proxy, &host, tor::ONION_PORT, Duration::from_secs(120)).map_err(|f| f.code())?;
+        pipe::Pipe::over_stream(stream, &private).map_err(|e| match e.kind() {
+            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => "timed-out".to_string(),
+            std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset => "onion-unreachable".to_string(),
+            _ => e.to_string(),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let info = peer_info(&pipe);
+    *net.pipe.lock().map_err(|_| "busy")? = Some(pipe);
+    Ok(info)
 }
 
 // ---- Exports (phase 3) ---------------------------------------------------------
@@ -466,7 +678,8 @@ pub fn run() {
         .manage(VaultState::default())
         .manage(NetCheckState::default())
         .manage(IdentityState::default())
-        .manage(Arc::new(SyncNet::default()));
+        .manage(Arc::new(SyncNet::default()))
+        .manage(TorState::default());
     #[cfg(target_os = "android")]
     let builder = builder
         .plugin(crypto::platform::init_keystore())
@@ -493,6 +706,12 @@ pub fn run() {
             pipe_send,
             pipe_recv,
             pipe_close,
+            pipe_connect_onion,
+            tor_start,
+            tor_status,
+            tor_stop,
+            tor_set_members,
+            tor_take_incoming,
             save_export,
             reveal_export,
             voice_listen,

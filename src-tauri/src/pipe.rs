@@ -10,11 +10,18 @@
 //!
 //! Messages are length-prefixed Noise frames (max 65,535 bytes each); one
 //! application message may span several frames, up to MAX_MESSAGE bytes.
-//! Only private (local) addresses are accepted or connected to.
+//! On the local network, only private (local) addresses are accepted or
+//! connected to. For sync from anywhere (tor.rs) the same pipe runs over a
+//! Tor connection: the phone connects through Tor's SOCKS port, and the
+//! computer's onion service forwards to `serve_onion`, which listens on
+//! 127.0.0.1 only and keeps sessions only from sync group members (or any
+//! device while an Add a phone / Join code is on screen).
 
+use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -27,7 +34,8 @@ const MAX_FRAME: usize = 65535;
 const TAG: usize = 16;
 const MAX_PLAIN: usize = MAX_FRAME - TAG;
 pub const MAX_MESSAGE: usize = 64 * 1024 * 1024;
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+// Long enough for three round trips over Tor.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
 
 fn err(e: impl std::fmt::Display) -> io::Error {
@@ -107,6 +115,12 @@ impl Pipe {
         Err(last)
     }
 
+    /// Runs the handshake as the connecting side over an already-open
+    /// stream (a Tor connection from socks.rs).
+    pub fn over_stream(stream: TcpStream, private_key: &[u8]) -> io::Result<Pipe> {
+        Pipe::handshake(stream, true, private_key)
+    }
+
     pub fn send(&mut self, message: &[u8]) -> io::Result<()> {
         if message.len() > MAX_MESSAGE {
             return Err(err("message too large"));
@@ -152,13 +166,23 @@ impl Pipe {
 
 /// Code-showing side: waits for one device to connect and finish the
 /// handshake, until `deadline` or until `cancel` is set. Connections from
-/// non-local addresses, or that fail the handshake, are ignored.
-pub fn accept_one(listener: TcpListener, private_key: &[u8], timeout: Duration, cancel: &AtomicBool) -> io::Result<Pipe> {
+/// non-local addresses, or that fail the handshake, are ignored. `other`
+/// is checked too, for a device that arrived over Tor (OnionInbox).
+pub fn accept_one(
+    listener: TcpListener,
+    private_key: &[u8],
+    timeout: Duration,
+    cancel: &AtomicBool,
+    other: impl Fn() -> Option<Pipe>,
+) -> io::Result<Pipe> {
     listener.set_nonblocking(true)?;
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
         if cancel.load(Ordering::Relaxed) {
             return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
+        }
+        if let Some(pipe) = other() {
+            return Ok(pipe);
         }
         match listener.accept() {
             Ok((stream, peer)) if is_private(peer.ip()) => {
@@ -172,4 +196,87 @@ pub fn accept_one(listener: TcpListener, private_key: &[u8], timeout: Duration, 
         }
     }
     Err(io::Error::new(io::ErrorKind::TimedOut, "timed out"))
+}
+
+// ---- Sessions arriving through this computer's onion service ----------------
+
+const INBOX_MAX: usize = 2;
+const INBOX_MAX_AGE: Duration = Duration::from_secs(60);
+const MAX_HANDSHAKES: usize = 4;
+
+/// Finished handshakes from devices that reached us over Tor, waiting for
+/// the app to run the sync protocol on them.
+#[derive(Default)]
+pub struct OnionInbox {
+    queue: Mutex<VecDeque<(Instant, Pipe)>>,
+    /// Identity keys of the other sync group members.
+    members: Mutex<Vec<Vec<u8>>>,
+    /// True while an Add a phone / Join code is on screen: new devices may connect.
+    pub open: AtomicBool,
+    pub stop: AtomicBool,
+    handshakes: AtomicUsize,
+}
+
+impl OnionInbox {
+    pub fn set_members(&self, keys: Vec<Vec<u8>>) {
+        if let Ok(mut m) = self.members.lock() {
+            *m = keys;
+        }
+    }
+
+    fn admits(&self, key: &[u8]) -> bool {
+        self.open.load(Ordering::Relaxed) || self.members.lock().map(|m| m.iter().any(|k| k == key)).unwrap_or(false)
+    }
+
+    /// The oldest waiting session that is still fresh.
+    pub fn take(&self) -> Option<Pipe> {
+        let mut q = self.queue.lock().ok()?;
+        while let Some((at, pipe)) = q.pop_front() {
+            if at.elapsed() < INBOX_MAX_AGE {
+                return Some(pipe);
+            }
+        }
+        None
+    }
+
+    fn push(&self, pipe: Pipe) {
+        if let Ok(mut q) = self.queue.lock() {
+            if q.len() >= INBOX_MAX {
+                q.pop_front();
+            }
+            q.push_back((Instant::now(), pipe));
+        }
+    }
+}
+
+/// Accepts connections forwarded by Tor on `listener` (bound to 127.0.0.1)
+/// until `inbox.stop` is set. Each one gets a handshake on its own thread;
+/// devices that aren't admitted are dropped straight away.
+pub fn serve_onion(listener: TcpListener, private_key: Vec<u8>, inbox: Arc<OnionInbox>) {
+    if listener.set_nonblocking(true).is_err() {
+        return;
+    }
+    while !inbox.stop.load(Ordering::Relaxed) {
+        match listener.accept() {
+            Ok((stream, peer)) if peer.ip().is_loopback() => {
+                if inbox.handshakes.fetch_add(1, Ordering::SeqCst) >= MAX_HANDSHAKES {
+                    inbox.handshakes.fetch_sub(1, Ordering::SeqCst);
+                    continue;
+                }
+                let key = private_key.clone();
+                let inbox = Arc::clone(&inbox);
+                thread::spawn(move || {
+                    if let Ok(pipe) = Pipe::handshake(stream, false, &key) {
+                        if inbox.admits(&pipe.peer_key) {
+                            inbox.push(pipe);
+                        }
+                    }
+                    inbox.handshakes.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(200)),
+            Err(_) => thread::sleep(Duration::from_secs(1)),
+        }
+    }
 }

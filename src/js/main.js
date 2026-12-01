@@ -7,12 +7,13 @@ import { loadRaw, saveRaw, getDeviceId, isNative, debounce } from "./persist.js"
 import { dashboardView, projectsView, projectFormView, projectView, entryForm, settingsView } from "./views.js";
 import { netcheckView } from "./netcheck.js";
 import { syncView, syncSummary } from "./syncui.js";
+import { startAnywhere } from "./anywhere.js";
 import { exportView } from "./export.js";
 import { searchView } from "./search.js";
 import { lockScreen, verify, passcodeForm } from "./lockui.js";
 import { validRecord, KIOSK_IDLE_MS } from "./lock.js";
 
-const VERSION = "0.2.0 (test build)";
+const VERSION = "0.3.0 (test build)";
 const main = document.getElementById("main");
 const status = document.getElementById("status");
 const dialog = document.getElementById("sheet");
@@ -72,6 +73,20 @@ async function boot() {
   for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, resetIdle, { passive: true });
   theme();
   render();
+
+  // Sync from anywhere: keeps Tor running on a computer that turned it on.
+  if (!store.readOnlyBecauseLoadFailed && isNative()) {
+    const isAndroid = /Android/i.test(navigator.userAgent);
+    startAnywhere({
+      store, deviceId, isAndroid,
+      me: async () => {
+        const id = await globalThis.__TAURI__.core.invoke("identity_info");
+        const rec = store.get("devices", deviceId);
+        return { id: deviceId, name: rec?.name ?? id.deviceName, kind: rec?.kind ?? (isAndroid ? "phone" : "computer"), publicKey: id.publicKey };
+      },
+      onSynced: (r) => setStatus(`✓ Synced with ${r.peer.name} from anywhere. ${r.received} change(s) received.`),
+    });
+  }
 }
 
 // The phone's Back button closes an open sheet or dialog instead of leaving

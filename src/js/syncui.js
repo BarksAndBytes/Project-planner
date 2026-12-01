@@ -9,6 +9,9 @@ import {
   runScanner, runShower, createGroup, parseQr, buildQr, checkPhrase, randomCode, SyncError,
 } from "./devsync.js";
 import { DEVICE_KINDS } from "./model.js";
+import {
+  nativePipe, exclusive, connectOnion, releaseTor, onTorStatus, describeTor, ANYWHERE_HELP,
+} from "./anywhere.js";
 
 const tauri = () => globalThis.__TAURI__?.core;
 const ACCEPT_SECS = 120;
@@ -28,19 +31,10 @@ export const SYNC_HELP = {
   cancelled: "Cancelled.",
 };
 
-const helpFor = (err) => SYNC_HELP[err?.code ?? String(err)] ?? `Sync failed: ${err?.message ?? err}`;
-
-// Adapts the native pipe commands to the { send, recv } interface devsync expects.
-function nativePipe(t, peer) {
-  return {
-    peerKey: peer.peerKey,
-    handshakeHash: peer.handshakeHash,
-    send: (obj) => t.invoke("pipe_send", { text: JSON.stringify(obj) }),
-    recv: async () => {
-      try { return JSON.parse(await t.invoke("pipe_recv", { timeoutSecs: 90 })); } catch (e) { throw new SyncError(String(e)); }
-    },
-  };
-}
+const helpFor = (err) => {
+  const code = err?.code ?? String(err);
+  return SYNC_HELP[code] ?? ANYWHERE_HELP[code] ?? `Sync failed: ${err?.message ?? err}`;
+};
 
 function since(iso) {
   if (!iso) return "never";
@@ -91,8 +85,9 @@ export function syncView(store, { deviceId, isAndroid, confirm, hold = (fn) => f
   }
 
   // ---- Showing a code (computer / tablet / kiosk) ----------------------------
-  const showCode = (mode) => hold(() => showCodeInner(mode));
-  const scan = () => hold(scanInner);
+  const showCode = (mode) => hold(() => exclusive(() => showCodeInner(mode)).catch(failed));
+  const scan = () => hold(() => exclusive(scanInner).catch(failed));
+  const syncRemote = (rec) => hold(() => exclusive(() => syncRemoteInner(rec)).catch(failed));
 
   async function showCodeInner(mode) {
     lastMessage = null;
@@ -111,9 +106,11 @@ export function syncView(store, { deviceId, isAndroid, confirm, hold = (fn) => f
     try {
       const self = await me();
       const listen = await t.invoke("pipe_listen");
-      if (!listen.ips.length) throw new SyncError("no-network", "This device isn't on a local network. Connect to Wi-Fi or turn on its hotspot.");
-      qrImg.src = await t.invoke("qr_svg", { text: buildQr({ mode, ips: listen.ips, port: listen.port, key: self.publicKey, code }) });
-      status.textContent = "Waiting for the phone…";
+      if (!listen.ips.length && !listen.onion) throw new SyncError("no-network", "This device isn't on a network. Connect to Wi-Fi or turn on its hotspot, or turn on Sync from anywhere.");
+      qrImg.src = await t.invoke("qr_svg", { text: buildQr({ mode, ips: listen.ips, port: listen.port, key: self.publicKey, code, onion: listen.onion }) });
+      status.textContent = listen.onion
+        ? "Waiting for the phone… It can be on any network: if it can't reach this computer directly, it connects through Tor."
+        : "Waiting for the phone…";
       const peer = await t.invoke("pipe_accept", { timeoutSecs: ACCEPT_SECS });
       const phrase = checkPhrase(peer.handshakeHash);
       if (mode === "join" || !store.get("devices", deviceId)) {
@@ -124,7 +121,7 @@ export function syncView(store, { deviceId, isAndroid, confirm, hold = (fn) => f
         pipe: nativePipe(t, peer), store, mode, code, me: self,
         confirmPhrase: (p, name) => askPhrase(extra, p, name),
       });
-      done(`✓ ${result.mode === "sync" ? "Synced with" : result.mode === "join" ? "Joined the sync group with" : "Added"} ${result.peer.name}. ${result.received} change(s) received.`);
+      done(`✓ ${["sync", "remote"].includes(result.mode) ? "Synced with" : result.mode === "join" ? "Joined the sync group with" : "Added"} ${result.peer.name}. ${result.received} change(s) received.`);
     } catch (err) {
       failed(err);
     } finally {
@@ -145,7 +142,7 @@ export function syncView(store, { deviceId, isAndroid, confirm, hold = (fn) => f
       if (!qr) throw new SyncError("bad-qr", "That isn't a Work Dashboard sync code. (Network check codes are on a different screen.)");
       status.textContent = "Connecting…";
       const self = await me();
-      const peer = await t.invoke("pipe_connect", { ips: qr.ips, port: qr.port });
+      const peer = await connectScanned(qr, (msg) => { status.textContent = msg; });
       const phrase = checkPhrase(peer.handshakeHash);
       const pairing = qr.mode !== "sync" || !store.get("devices", deviceId);
       if (pairing) {
@@ -156,12 +153,71 @@ export function syncView(store, { deviceId, isAndroid, confirm, hold = (fn) => f
         pipe: nativePipe(t, peer), store, qr, me: self,
         confirmPhrase: (p, name) => askPhrase(extra, p, name),
       });
-      done(`✓ ${result.mode === "sync" ? "Synced with" : result.mode === "join" ? "Added" : "Joined the sync group with"} ${result.peer.name}. ${result.received} change(s) received.`);
+      done(`✓ ${result.mode === "sync" ? "Synced with" : result.mode === "join" ? "Added" : "Joined the sync group with"} ${result.peer.name}${peer.viaTor ? " through Tor" : ""}. ${result.received} change(s) received.`);
     } catch (err) {
       failed(err);
     } finally {
-      t.invoke("pipe_close").catch(() => {});
+      await t.invoke("pipe_close").catch(() => {});
+      releaseTor();
     }
+  }
+
+  // Local network first; through Tor when the code carries an onion address
+  // and the computer can't be reached directly.
+  async function connectScanned(qr, report) {
+    let lanError = new SyncError("timed-out");
+    if (qr.ips.length) {
+      try {
+        return await t.invoke("pipe_connect", { ips: qr.ips, port: qr.port });
+      } catch (e) {
+        lanError = new SyncError(String(e));
+      }
+    }
+    if (!qr.onion) throw lanError;
+    report("Couldn't reach it on this network. Trying through Tor…");
+    return { ...(await connectOnion(qr.onion, report)), viaTor: true };
+  }
+
+  // ---- Sync from anywhere (phone → computer, no code) --------------------------
+  async function syncRemoteInner(rec) {
+    lastMessage = null;
+    const status = h("p", { class: "big", role: "status" }, "Starting Tor…");
+    fill(panel, h("h2", {}, `Sync with ${rec.name}`), status,
+      h("p", { class: "small muted" }, "Through the Tor network, so it works on any network. Work Dashboard must be open on the computer."));
+    try {
+      const self = await me();
+      const peer = await connectOnion(rec.onion, (msg) => { status.textContent = msg; });
+      status.textContent = "Connected. Syncing…";
+      const result = await runScanner({
+        pipe: nativePipe(t, peer), store, qr: { mode: "remote", key: rec.publicKey, code: "" }, me: self,
+        confirmPhrase: async () => false,
+      });
+      done(`✓ Synced with ${result.peer.name} through Tor. ${result.received} change(s) received.`);
+    } catch (err) {
+      failed(err);
+    } finally {
+      await t.invoke("pipe_close").catch(() => {});
+      releaseTor();
+    }
+  }
+
+  // ---- Sync from anywhere setting (computers) -----------------------------------
+  function anywhereSection() {
+    const on = store.getLocal().anywhere;
+    const line = h("p", { class: "small", role: "status" }, on ? describeTor() : "Off.");
+    const box = h("input", { type: "checkbox", checked: on, onchange: () => store.setAnywhere(box.checked) });
+    const unsub = onTorStatus((st) => {
+      if (!line.isConnected) { unsub(); return; }
+      line.textContent = describeTor(st);
+    });
+    return h("div", {},
+      h("h2", { class: "spaced" }, "Sync from anywhere"),
+      h("label", { class: "check" }, box, " Let my phone sync with this computer from any network"),
+      line,
+      h("p", { class: "small muted" },
+        "Uses the Tor network, so your phone can sync on mobile data or any Wi-Fi without the two devices being on the same network. ",
+        "Your data stays encrypted end to end: Tor relays only pass along scrambled bytes and can't tell which devices are syncing. ",
+        "Only devices in this sync group are let in. Work Dashboard has to be open on this computer, and some work or school networks block Tor."));
   }
 
   function askPhrase(box, phrase, name) {
@@ -225,6 +281,16 @@ export function syncView(store, { deviceId, isAndroid, confirm, hold = (fn) => f
       } }, "Remove"));
   }
 
+  // Computers in the group that turned on Sync from anywhere.
+  function remoteButtons(devices) {
+    const reachable = devices.filter((d) => d.id !== deviceId && d.onion);
+    if (!reachable.length) return null;
+    return h("div", {},
+      h("h2", { class: "spaced" }, "Sync from anywhere"),
+      h("div", { class: "actions" }, reachable.map((d) => h("button", { class: "btn", onclick: () => syncRemote(d) }, `Sync with ${d.name}`))),
+      h("p", { class: "small muted" }, "No code needed: works on any network through Tor, while Work Dashboard is open on that computer."));
+  }
+
   function renameForm(rec) {
     const name = h("input", { name: "name", value: rec.name, maxlength: 40, "aria-label": "This device's name" });
     const kindSel = select("kind", DEVICE_KINDS.map((k) => [k, k[0].toUpperCase() + k.slice(1)]), rec.kind);
@@ -266,6 +332,8 @@ export function syncView(store, { deviceId, isAndroid, confirm, hold = (fn) => f
           : h("button", { class: "btn primary", onclick: () => showCode("sync") }, "Sync now"),
         !isAndroid && !ro ? h("button", { class: "btn", onclick: () => showCode("invite") }, "Add a phone") : null),
       isAndroid ? h("p", { class: "small muted" }, "Scan the code shown by a computer's Sync now, Add a phone, or Join screen.") : null,
+      isAndroid ? remoteButtons(devices) : null,
+      !isAndroid ? anywhereSection() : null,
       h("h2", { class: "spaced" }, "Devices in this group"),
       h("ul", { class: "rows devices" }, devices.map(deviceRow)),
       h("h2", { class: "spaced" }, "This device"),

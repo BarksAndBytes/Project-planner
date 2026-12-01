@@ -66,3 +66,7 @@ docs/           version log
 ```
 
 See [SECURITY.md](SECURITY.md) for how each item of the per-update security checklist is enforced.
+
+## Third-party programs shipped with the app
+
+- **Tor** (for Sync from anywhere), © The Tor Project, Inc., 3-clause BSD licence (https://gitlab.torproject.org/tpo/core/tor/-/blob/main/LICENSE). Windows: `tor.exe` from the Tor Project's Expert Bundle. Android: `libtor.so` from the Briar project's [tor-android](https://code.briarproject.org/briar/tor-android) build. Tor runs as a separate program; it is not linked into Work Dashboard.

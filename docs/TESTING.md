@@ -43,6 +43,18 @@ Tick items off (or tell Claude what happened) as you go. Report anything odd wit
 - [ ] Close the app and reopen on both: still in the group and still syncing (identity keys survive restarts)
 - [ ] Hotspot fallback: when sync times out, "Sync over this computer's hotspot instead" → Open hotspot settings opens Windows Mobile hotspot; phone joins it; Sync now + scan works
 
+### Sync from anywhere (Tor)
+- [ ] Computer: Settings → Sync → tick "Let my phone sync with this computer from any network". Status goes "Connecting to the Tor network… N%" then "Connected to the Tor network" (under a minute usually)
+- [ ] Phone, same Wi-Fi as before: sync once by scanning, so it learns the computer's address. Afterwards the phone's Sync screen shows "Sync from anywhere: Sync with <computer>"
+- [ ] Phone on **mobile data** (Wi-Fi off), computer app open: tap Sync with <computer>. Expect "Connecting to the Tor network…", then "Reaching the computer through Tor…", then ✓ Synced through Tor. Note how long it took
+- [ ] The computer's status bar shows "✓ Synced with <phone> from anywhere"; changes made on each side show up on the other
+- [ ] Phone on a different Wi-Fi (or the laptop hotspot fails again): Sync now on the computer, scan. If the direct connection fails it says "Trying through Tor…" and still syncs
+- [ ] Add a phone from far away: a new phone scans the computer's Add a phone code over mobile data; it joins after the 4-word check
+- [ ] Close the app on the computer: the phone's Sync with <computer> fails with "Couldn't reach the computer through Tor…" after a minute or so (not a hang)
+- [ ] Untick the setting on the computer: Tor stops (Task Manager: no tor.exe), and after the next sync the phone no longer shows the Sync with button
+- [ ] Windows: no console window flashes when Tor starts; Windows Defender doesn't flag tor.exe
+- [ ] Work network: try it on the shop's Wi-Fi. If it says Tor couldn't connect, the network blocks Tor (bridges would be the next step)
+
 ### Work summary export (Projects → Work summary, or a project's Summary button)
 - [ ] Preview looks right for "This quarter" with a few real entries; wording changes read well, and "undo wording" restores your words
 - [ ] Windows: Word (.docx) saves to Downloads; "Show in folder" opens Explorer on it; it opens cleanly in Word
