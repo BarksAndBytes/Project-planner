@@ -43,6 +43,16 @@ Tick items off (or tell Claude what happened) as you go. Report anything odd wit
 - [ ] Close the app and reopen on both: still in the group and still syncing (identity keys survive restarts)
 - [ ] Hotspot fallback: when sync times out, "Sync over this computer's hotspot instead" → Open hotspot settings opens Windows Mobile hotspot; phone joins it; Sync now + scan works
 
+### Kotlin preview (kotlin branch → "Kotlin preview" pre-release)
+Installs next to the current app (its own app ID / installer name), with its own empty data for now.
+- [ ] Android: install WorkDashboard-preview.apk; it opens, survives rotation, Back closes Quick log then goes back a screen
+- [ ] Windows: install WorkDashboard-preview-x64.msi (More info → Run anyway); it opens from the Start menu
+- [ ] Create a project of each type; type fields, stage track (Next stage logs a success), tasks (ticking logs a success), CI measurements with the "42 to 28, down 33%" line
+- [ ] Quick log: project optional, keywords ("Win: …") set the type, impact chips, Edit and Delete
+- [ ] Dashboard: KPIs, latest update per project (incl. General notes), due soon, recent wins, open blockers
+- [ ] Settings: palettes and light/dark apply at once; data is still there after closing and reopening
+- [ ] Voice: Android speech prompt fills the box; Windows opens voice typing (Win+H)
+
 ### General notes (Quick log without a project)
 - [ ] Quick log from the dashboard: Project defaults to "No project (general note)"; Save works
 - [ ] Dashboard "Latest update by project" shows a **General notes** row; tapping it opens the General notes list
