@@ -466,7 +466,12 @@ async fn tor_start<R: Runtime>(
             if let Some(i) = &inbox {
                 i.stop.store(true, Ordering::Relaxed);
             }
-            return Err(if e.kind() == std::io::ErrorKind::NotFound { "tor-missing".into() } else { e.to_string() });
+            return Err(match e.kind() {
+                std::io::ErrorKind::NotFound => "tor-missing".into(),
+                // Windows refused to run tor.exe: security software or a policy blocks it.
+                std::io::ErrorKind::PermissionDenied => format!("tor-blocked: {}", cfg.binary.display()),
+                _ => e.to_string(),
+            });
         }
     };
     *net.onion.lock().map_err(|_| "busy")? = inbox.clone();

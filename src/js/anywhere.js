@@ -50,6 +50,10 @@ function setStatus(next) {
 
 export function describeTor(s = status) {
   if (s.error === "tor-missing") return "Tor isn't included in this build of the app.";
+  if (String(s.error).startsWith("tor-blocked")) {
+    return `Windows wouldn't let Tor run (Access denied). Security software or a company policy is blocking it. Check Windows Security → Protection history. On a work computer, ask IT before changing anything. (${String(s.error).slice(13)})`;
+  }
+  if (String(s.error).startsWith("tor-folder")) return `Couldn't create Tor's folder: ${String(s.error).slice(12)}`;
   if (s.error) return `Tor couldn't start: ${s.error}`;
   if (!s.running) return s.problem ? `Tor stopped: ${s.problem}` : "Off.";
   if (s.percent < 100) return `Connecting to the Tor network… ${s.percent}%`;

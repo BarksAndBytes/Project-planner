@@ -121,7 +121,8 @@ pub struct Tor {
 
 impl Tor {
     pub fn start(c: &TorConfig) -> io::Result<Tor> {
-        std::fs::create_dir_all(&c.dir)?;
+        // A failure here is reported as "tor-folder", not as Tor being blocked.
+        std::fs::create_dir_all(&c.dir).map_err(|e| io::Error::other(format!("tor-folder: {} ({e})", c.dir.display())))?;
         let mut cmd = Command::new(&c.binary);
         cmd.args(tor_args(c)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
         #[cfg(windows)]
