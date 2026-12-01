@@ -84,7 +84,7 @@ export function dashboardView(store, { openQuickLog, sync }) {
     s.projectUpdates.length ? h("div", { class: "card" }, h("h2", {}, "Latest update by project"),
       h("ul", { class: "rows updates" }, s.projectUpdates.slice(0, 12).map((u) => h("li", {},
         h("div", { class: "grow" },
-          h("a", { href: `#/project/${u.projectId}/log` }, h("strong", {}, u.project)),
+          h("a", { href: u.projectId ? `#/project/${u.projectId}/log` : "#/notes" }, h("strong", {}, u.project)),
           u.status !== "Active" ? h("span", { class: "chip" }, u.status) : null,
           u.entry
             ? h("div", { class: "update-line" }, typeTag(u.entry.type), " ", u.entry.text)
@@ -100,12 +100,12 @@ export function dashboardView(store, { openQuickLog, sync }) {
       h("div", { class: "card" }, h("h2", {}, "Recent wins"),
         s.recentWins.length ? h("ul", { class: "rows" }, s.recentWins.map((e) => h("li", {},
           h("span", { class: "dot", style: { background: "var(--ok)" } }),
-          h("a", { href: `#/project/${e.projectId}/log` }, e.text),
+          h("a", { href: entryHref(e) }, e.text),
           h("small", { class: "muted" }, ` · ${e.project}`)))) : empty("Log a success and it shows up here.")),
       h("div", { class: "card" }, h("h2", {}, "Open blockers"),
         s.openBlockers.length ? h("ul", { class: "rows" }, s.openBlockers.map((e) => h("li", {},
           h("span", { class: "dot", style: { background: "var(--block)" } }),
-          h("a", { href: `#/project/${e.projectId}/log` }, e.text),
+          h("a", { href: entryHref(e) }, e.text),
           h("small", { class: "muted" }, ` · ${e.project}`)))) : empty("No open blockers.")),
     ));
 }
@@ -326,23 +326,25 @@ function tasksPanel(store, p) {
     })) : empty("No tasks yet."));
 }
 
+// The log of one project, or (p = null) the general notes that belong to no project.
 function logPanel(store, p, openQuickLog) {
-  const state = logPanel.state[p.id] ??= { type: "" };
-  const entries = store.list("log", (e) => e.projectId === p.id && (!state.type || e.type === state.type))
+  const pid = p?.id ?? null;
+  const state = logPanel.state[pid ?? ""] ??= { type: "" };
+  const entries = store.list("log", (e) => (e.projectId ?? null) === pid && (!state.type || e.type === state.type))
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   const filter = select("type", [["", "All types"], ...LOG_TYPES.map((t) => [t, LOG_TYPE_LABELS[t]])], state.type);
   const wrap = h("div", { class: "card" });
   filter.addEventListener("change", () => { state.type = filter.value; wrap.replaceWith(logPanel(store, p, openQuickLog)); });
 
   fill(wrap,
-    h("div", { class: "toolbar" }, filter, h("button", { class: "btn primary", onclick: () => openQuickLog(p.id) }, "Add entry")),
+    h("div", { class: "toolbar" }, filter, h("button", { class: "btn primary", onclick: () => openQuickLog(pid) }, "Add entry")),
     entries.length ? h("ol", { class: "timeline" }, entries.map((e) => h("li", { class: `t-${e.type}` },
       h("div", { class: "t-head" }, typeTag(e.type),
         h("span", { class: "date" }, formatDate(e.date)),
         e.starred ? h("span", { class: "star", "aria-label": "Highlight" }, "★") : null,
         e.type === "blocker" && e.resolved ? h("span", { class: "chip" }, "Resolved") : null,
         h("span", { class: "grow" }),
-        h("button", { class: "link", onclick: () => openQuickLog(p.id, e.id) }, "Edit")),
+        h("button", { class: "link", onclick: () => openQuickLog(pid, e.id) }, "Edit")),
       h("p", {}, e.text),
       e.lesson ? h("p", { class: "small" }, h("strong", {}, "Lesson: "), e.lesson) : null,
       e.from ? h("p", { class: "small muted" }, `From ${e.from}`) : null,
@@ -352,16 +354,23 @@ function logPanel(store, p, openQuickLog) {
 }
 logPanel.state = {};
 
+/** Link to where a log entry lives: its project's log, or General notes. */
+export const entryHref = (e) => (e.projectId ? `#/project/${e.projectId}/log` : "#/notes");
+
+export function notesView(store, { openQuickLog }) {
+  return h("section", { class: "view" },
+    h("div", { class: "card" }, h("h2", {}, "General notes"),
+      h("p", { class: "small muted" }, "Quick logs that aren't about one project. Edit a note to move it to a project.")),
+    logPanel(store, null, openQuickLog));
+}
+
 // ---- Quick log / entry editor (dialog) ------------------------------------
 
 export function entryForm(store, { projectId, entryId, type, onDone, confirm }) {
   const existing = entryId ? store.get("log", entryId) : null;
   const e = existing ?? { type: type ?? "success", date: todayISO(), impact: [], projectId };
-  const projects = store.list("projects", (p) => !p.archived).sort((a, b) => a.name.localeCompare(b.name));
+  const projects = store.list("projects", (p) => !p.archived || p.id === e.projectId).sort((a, b) => a.name.localeCompare(b.name));
   const errors = errorBox();
-  if (!projects.length) {
-    return h("div", { class: "form" }, h("h2", {}, "Quick log"), empty("Create a project first.", h("a", { class: "btn primary", href: "#/new", onclick: () => onDone() }, "New project")));
-  }
 
   const extras = h("div", {});
   const renderExtras = (type) => {
@@ -410,7 +419,7 @@ export function entryForm(store, { projectId, entryId, type, onDone, confirm }) 
     h("h2", {}, existing ? "Edit entry" : "Quick log"),
     errors,
     h("div", { class: "row3" },
-      field("Project", select("projectId", projects.map((p) => [p.id, p.name]), e.projectId ?? projects[0].id)),
+      field("Project", select("projectId", [["", "No project (general note)"], ...projects.map((p) => [p.id, p.name])], e.projectId ?? "")),
       field("Type", typeSel)),
     h("div", { class: "field" },
       h("div", { class: "label-row" }, h("span", { class: "field-label" }, "What happened?"), mic),

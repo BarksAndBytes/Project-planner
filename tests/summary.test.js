@@ -141,3 +141,15 @@ test("search finds projects by customer, tasks, and log text", () => {
   assert.equal(searchItems(s, "grip force").log.length, 1);
   assert.equal(searchItems(s, "a").projects.length, 0);
 });
+
+test("general notes appear in all-project summaries and CSV, not in one project's", () => {
+  const { s, ci } = seeded();
+  s.create("log", { type: "success", text: "Reorganized the tool crib", impact: ["time"], date: "2026-11-14" });
+  const period = { from: "2026-11-01", to: "2026-11-30", label: "November 2026" };
+  const all = buildSummary(s, { period });
+  assert.ok(JSON.stringify(all).includes("tool crib"));
+  const one = ci;
+  assert.ok(!JSON.stringify(buildSummary(s, { period, projectIds: [one.id] })).includes("tool crib"));
+  assert.match(entriesToCsv(s, { period }), /General,,success,Reorganized the tool crib/);
+  assert.ok(!entriesToCsv(s, { period, projectIds: [one.id] }).includes("tool crib"));
+});

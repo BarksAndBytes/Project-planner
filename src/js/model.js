@@ -199,7 +199,6 @@ export function normalizeLogEntry(input) {
   const text = str(input.text, LIMITS.logText);
   if (!text) errors.push("Entry text is required.");
   if (String(input.text ?? "").trim().length > LIMITS.logText) errors.push(`Entries are limited to ${LIMITS.logText} characters.`);
-  if (!input.projectId) errors.push("Entry needs a project.");
   const date = dateOrNull(input.date);
   if (date === undefined) errors.push("Date must be YYYY-MM-DD.");
   const impactValue = numOrNull(input.impactValue);
@@ -207,7 +206,8 @@ export function normalizeLogEntry(input) {
   const type = LOG_TYPES.includes(input.type) ? input.type : "note";
   return {
     value: {
-      projectId: str(input.projectId, 64),
+      // null = a general note that isn't about one project.
+      projectId: input.projectId ? str(input.projectId, 64) : null,
       authorId: input.authorId ? str(input.authorId, 64) : null,
       visibility: input.visibility === "shared" ? "shared" : "private", // "only me" by default
       type,

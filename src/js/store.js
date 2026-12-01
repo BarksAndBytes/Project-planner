@@ -374,7 +374,7 @@ export function dashboardStats(store, today = todayISO()) {
   const live = store.list("projects", (p) => !p.archived);
   const weekEnd = addDays(today, 7);
   const open = live.filter((p) => p.status !== "Done");
-  const projectName = (id) => store.get("projects", id)?.name ?? "";
+  const projectName = (id) => (id ? store.get("projects", id)?.name ?? "" : "General");
 
   const dueItems = [
     ...open.filter((p) => p.dueDate).map((p) => ({ kind: "project", id: p.id, projectId: p.id, title: p.name, dueDate: p.dueDate })),
@@ -385,11 +385,15 @@ export function dashboardStats(store, today = todayISO()) {
   // Most recent log entry for each project that isn't archived, newest first.
   const latest = new Map();
   for (const e of store.list("log")) {
-    const cur = latest.get(e.projectId);
-    if (!cur || e.date > cur.date || (e.date === cur.date && e.createdAt > cur.createdAt)) latest.set(e.projectId, e);
+    const key = e.projectId ?? null;
+    const cur = latest.get(key);
+    if (!cur || e.date > cur.date || (e.date === cur.date && e.createdAt > cur.createdAt)) latest.set(key, e);
   }
-  const projectUpdates = live
-    .map((p) => ({ projectId: p.id, project: p.name, status: p.status, entry: latest.get(p.id) ?? null }))
+  const general = latest.get(null);
+  const projectUpdates = [
+    ...live.map((p) => ({ projectId: p.id, project: p.name, status: p.status, entry: latest.get(p.id) ?? null })),
+    ...(general ? [{ projectId: null, project: "General notes", status: "Active", entry: general }] : []),
+  ]
     .sort((a, b) => {
       if (!a.entry || !b.entry) return a.entry ? -1 : b.entry ? 1 : a.project.localeCompare(b.project);
       return b.entry.date.localeCompare(a.entry.date) || b.entry.createdAt.localeCompare(a.entry.createdAt);

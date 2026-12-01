@@ -43,6 +43,14 @@ Tick items off (or tell Claude what happened) as you go. Report anything odd wit
 - [ ] Close the app and reopen on both: still in the group and still syncing (identity keys survive restarts)
 - [ ] Hotspot fallback: when sync times out, "Sync over this computer's hotspot instead" → Open hotspot settings opens Windows Mobile hotspot; phone joins it; Sync now + scan works
 
+### General notes (Quick log without a project)
+- [ ] Quick log from the dashboard: Project defaults to "No project (general note)"; Save works
+- [ ] Dashboard "Latest update by project" shows a **General notes** row; tapping it opens the General notes list
+- [ ] Edit a general note and pick a project: it moves to that project's log
+- [ ] Quick log from inside a project still defaults to that project
+- [ ] Work summary for all projects includes general notes; a single-project summary doesn't
+- [ ] Sync a general note to the other device (**update both devices first**: older builds skip notes without a project)
+
 ### Sync from anywhere (Tor)
 - [ ] Computer: Settings → Sync → tick "Let my phone sync with this computer from any network". Status goes "Connecting to the Tor network… N%" then "Connected to the Tor network" (under a minute usually)
 - [ ] Phone, same Wi-Fi as before: sync once by scanning, so it learns the computer's address. Afterwards the phone's Sync screen shows "Sync from anywhere: Sync with <computer>"

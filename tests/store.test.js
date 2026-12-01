@@ -129,3 +129,22 @@ test("dashboard lists the latest update for each project, newest first", () => {
   assert.equal(u[1].entry.text, "newest for A");
   assert.equal(u[2].entry, null);
 });
+
+test("a quick note can belong to no project, and shows as General notes on the dashboard", () => {
+  const s = make();
+  const p = s.create("projects", { name: "Vane fixture" });
+  const n = s.create("log", { type: "note", text: "Order more phenolic stock", date: "2026-11-30" });
+  assert.equal(n.projectId, null);
+  assert.equal(s.create("log", { projectId: "", type: "success", text: "Shop cleanup done", date: "2026-11-29" }).projectId, null);
+  const st = dashboardStats(s, "2026-11-30");
+  const general = st.projectUpdates.find((u) => u.projectId === null);
+  assert.equal(general.project, "General notes");
+  assert.equal(general.entry.id, n.id);
+  assert.equal(st.recentWins[0].project, "General");
+  // Moving it to a project later.
+  s.update("log", n.id, { projectId: p.id });
+  assert.equal(s.get("log", n.id).projectId, p.id);
+  // Deleting a project leaves general notes alone.
+  s.remove("projects", p.id);
+  assert.equal(s.list("log").length, 1);
+});

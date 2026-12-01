@@ -91,12 +91,14 @@ export function buildSummary(store, opts) {
     (!opts.projectIds || opts.projectIds.includes(p.id)) && (!opts.type || p.type === opts.type));
   const projectIds = new Set(projects.map((p) => p.id));
   const projectById = new Map(projects.map((p) => [p.id, p]));
-  const entries = store.list("log", (e) => projectIds.has(e.projectId) && inPeriod(e.date))
+  // General notes (no project) count when the summary covers all projects.
+  const withGeneral = !opts.projectIds && !opts.type;
+  const entries = store.list("log", (e) => (e.projectId ? projectIds.has(e.projectId) : withGeneral) && inPeriod(e.date))
     .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
   const measurements = store.list("measurements", (x) => projectIds.has(x.projectId) && inPeriod(x.date));
   const tasksDone = store.list("tasks", (t) => projectIds.has(t.projectId) && t.done && inPeriod((t.doneAt ?? "").slice(0, 10)));
 
-  const touched = new Set([...entries.map((e) => e.projectId), ...measurements.map((x) => x.projectId), ...tasksDone.map((t) => t.projectId)]);
+  const touched = new Set([...entries.filter((e) => e.projectId).map((e) => e.projectId), ...measurements.map((x) => x.projectId), ...tasksDone.map((t) => t.projectId)]);
   const active = projects.filter((p) => touched.has(p.id));
 
   const changes = [];
@@ -239,13 +241,13 @@ export function csvCell(v) {
 
 export function entriesToCsv(store, { period, projectIds = null }) {
   const projects = new Map(store.list("projects").map((p) => [p.id, p]));
-  const rows = store.list("log", (e) => (!projectIds || projectIds.includes(e.projectId)) && e.date >= period.from && e.date <= period.to)
+  const rows = store.list("log", (e) => (e.projectId ? !projectIds || projectIds.includes(e.projectId) : !projectIds) && e.date >= period.from && e.date <= period.to)
     .sort((a, b) => a.date.localeCompare(b.date));
   const head = ["Date", "Project", "Project type", "Entry type", "Text", "Lesson", "Impact", "Amount", "Unit", "Highlight", "From"];
   const lines = [head.map(csvCell).join(",")];
   for (const e of rows) {
     const p = projects.get(e.projectId);
-    lines.push([e.date, p?.name, p ? PROJECT_TYPES[p.type].label : "", e.type, e.text, e.lesson, e.impact.join("; "), e.impactValue, e.impactUnit, e.starred ? "yes" : "", e.from].map(csvCell).join(","));
+    lines.push([e.date, p?.name ?? (e.projectId ? "" : "General"), p ? PROJECT_TYPES[p.type].label : "", e.type, e.text, e.lesson, e.impact.join("; "), e.impactValue, e.impactUnit, e.starred ? "yes" : "", e.from].map(csvCell).join(","));
   }
   return lines.join("\r\n") + "\r\n";
 }
@@ -257,12 +259,13 @@ export const CLAUDE_PROMPT = "Write a confident, factual self-assessment for my 
 export function claudePrompt(store, { period, projectIds = null, type = null, includeChallenges = false }) {
   const projects = new Map(store.list("projects").map((p) => [p.id, p]));
   const ok = (p) => p && (!projectIds || projectIds.includes(p.id)) && (!type || p.type === type);
-  const rows = store.list("log", (e) => ok(projects.get(e.projectId)) && e.date >= period.from && e.date <= period.to && (includeChallenges || e.type !== "failure"))
+  const general = (e) => !e.projectId && !projectIds && !type;
+  const rows = store.list("log", (e) => (ok(projects.get(e.projectId)) || general(e)) && e.date >= period.from && e.date <= period.to && (includeChallenges || e.type !== "failure"))
     .sort((a, b) => a.date.localeCompare(b.date));
   const lines = rows.map((e) => {
     const p = projects.get(e.projectId);
     const extra = [e.impact.length ? `improved: ${e.impact.join(", ")}` : "", e.impactValue !== null ? `${trimNum(e.impactValue)} ${e.impactUnit}`.trim() : "", e.lesson ? `lesson: ${e.lesson}` : "", e.from ? `from: ${e.from}` : "", e.starred ? "highlight" : ""].filter(Boolean).join("; ");
-    return `- ${e.date} | ${p.name} (${PROJECT_TYPES[p.type].label}) | ${e.type} | ${e.text.trim()}${extra ? ` [${extra}]` : ""}`;
+    return `- ${e.date} | ${p ? `${p.name} (${PROJECT_TYPES[p.type].label})` : "General"} | ${e.type} | ${e.text.trim()}${extra ? ` [${extra}]` : ""}`;
   });
   return `${CLAUDE_PROMPT}\n\nPeriod: ${period.label}\n\nEntries:\n${lines.join("\n") || "(none)"}\n`;
 }

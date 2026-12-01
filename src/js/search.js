@@ -32,7 +32,7 @@ export function searchView(store) {
       r.tasks.length ? h("div", { class: "card" }, h("h2", {}, `Tasks (${r.tasks.length})`),
         h("ul", { class: "rows" }, r.tasks.map((t) => h("li", {}, h("a", { href: `#/project/${t.projectId}/tasks` }, t.title), h("small", { class: "muted" }, ` · ${t.project ?? ""}${t.done ? " · done" : ""}`))))) : null,
       r.log.length ? h("div", { class: "card" }, h("h2", {}, `Log entries (${r.log.length})`),
-        h("ul", { class: "rows" }, r.log.slice(0, 100).map((e) => h("li", {}, h("a", { href: `#/project/${e.projectId}/log` }, e.text), h("small", { class: "muted" }, ` · ${LOG_TYPE_LABELS[e.type]} · ${e.project ?? ""} · ${formatDate(e.date)}`))))) : null);
+        h("ul", { class: "rows" }, r.log.slice(0, 100).map((e) => h("li", {}, h("a", { href: e.projectId ? `#/project/${e.projectId}/log` : "#/notes" }, e.text), h("small", { class: "muted" }, ` · ${LOG_TYPE_LABELS[e.type]} · ${e.projectId ? e.project ?? "" : "General note"} · ${formatDate(e.date)}`))))) : null);
   };
   input.addEventListener("input", run);
   run();

@@ -4,7 +4,7 @@ import { h, clear } from "./dom.js";
 import { createStore } from "./store.js";
 import { applyTheme } from "./themes.js";
 import { loadRaw, saveRaw, getDeviceId, isNative, debounce } from "./persist.js";
-import { dashboardView, projectsView, projectFormView, projectView, entryForm, settingsView } from "./views.js";
+import { dashboardView, projectsView, projectFormView, projectView, entryForm, settingsView, notesView } from "./views.js";
 import { netcheckView } from "./netcheck.js";
 import { syncView, syncSummary } from "./syncui.js";
 import { startAnywhere } from "./anywhere.js";
@@ -208,6 +208,7 @@ function render() {
       break;
     case "settings": view = settingsView(store, { version: VERSION, native: isNative(), isAndroid: /Android/i.test(navigator.userAgent) }); nav = "settings"; break;
     case "search": view = searchView(store); nav = "projects"; break;
+    case "notes": view = notesView(store, ctx); nav = "dashboard"; break;
     case "export": view = exportView(store, { projectId: parts[1] ?? null, isAndroid: /Android/i.test(navigator.userAgent) }); nav = "projects"; break;
     case "sync": view = syncView(store, { deviceId, isAndroid: /Android/i.test(navigator.userAgent), confirm: confirmDialog, hold }); nav = "settings"; break;
     case "netcheck": view = netcheckView({ isAndroid: /Android/i.test(navigator.userAgent) }); nav = "settings"; break;
