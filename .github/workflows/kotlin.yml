@@ -1,0 +1,142 @@
+# Builds the Kotlin version (Compose Multiplatform + Leash) on the kotlin branch, and publishes
+# the newest build as the "kotlin-preview" pre-release at fixed links:
+#   .../releases/download/kotlin-preview/WorkDashboard-preview.apk
+#   .../releases/download/kotlin-preview/WorkDashboard-preview-x64.msi
+name: Kotlin
+
+on:
+  push:
+    branches: [kotlin]
+  pull_request:
+    branches: [kotlin]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kotlin-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Shared and sync tests
+        run: .github/scripts/run-logged.sh ./gradlew :shared:desktopTest :sync:test --stacktrace
+
+  android:
+    name: Android APK
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build
+        run: .github/scripts/run-logged.sh ./gradlew :androidApp:assembleRelease --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kotlin-android-unsigned
+          path: androidApp/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+  sign-android:
+    name: Sign Android APK
+    if: github.event_name != 'pull_request'
+    needs: android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: kotlin-android-unsigned
+          path: apk
+      - name: Sign
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          EXPECTED_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 || '55:71:21:B2:6E:5E:FF:D7:FC:2F:93:F9:06:98:70:63:CA:59:CF:D6:6D:DC:51:41:B2:16:1A:2F:26:0C:03:6A' }}
+        run: .github/scripts/sign-apk.sh apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kotlin-android
+          path: apk/*-signed.apk
+          if-no-files-found: error
+
+  windows:
+    name: Windows installer
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build MSI
+        shell: bash
+        run: .github/scripts/run-logged.sh ./gradlew :desktopApp:packageMsi --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kotlin-windows
+          path: desktopApp/build/compose/binaries/main/msi/*.msi
+          if-no-files-found: error
+
+  publish:
+    name: Publish preview
+    if: github.event_name == 'push'
+    needs: [windows, sign-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: kotlin-preview-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - name: Collect files
+        run: |
+          mkdir dist
+          cp out/kotlin-android/*-signed.apk dist/WorkDashboard-preview.apk
+          cp out/kotlin-windows/*.msi dist/WorkDashboard-preview-x64.msi
+          (cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - name: Replace the kotlin-preview pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          short="${GITHUB_SHA:0:7}"
+          msg="$(printf '%s' "$COMMIT_MSG" | head -1)"
+          notes="Kotlin preview at commit $short: $msg
+
+          - **Android:** WorkDashboard-preview.apk, signed with the release key. Installs next to the current app (separate app ID).
+          - **Windows:** WorkDashboard-preview-x64.msi, unsigned. Installs next to the current app.
+
+          Built $(date -u '+%Y-%m-%d %H:%M UTC'). Replaced on every push to the kotlin branch."
+          gh release delete kotlin-preview -R "$REPO" --cleanup-tag -y 2>/dev/null || true
+          gh release create kotlin-preview -R "$REPO" --prerelease --target "$GITHUB_SHA" \
+            --title "Kotlin preview ($short)" --notes "$notes" dist/*

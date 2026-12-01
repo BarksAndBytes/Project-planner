@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    # The Kotlin rewrite builds in kotlin.yml.
+    branches-ignore: [kotlin]
   pull_request:
     branches: [main]
   workflow_dispatch:
