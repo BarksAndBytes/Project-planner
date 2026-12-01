@@ -64,7 +64,7 @@ torNative.isTransitive = false
 dependencies {
     torNative("org.briarproject:tor-android:0.4.9.12")
 }
-val torJniDir = layout.buildDirectory.dir("generated/torJniLibs")
+val torJniDir = layout.buildDirectory.dir("generated/torJniLibs").get().asFile
 val extractTorLibs by tasks.registering(Copy::class) {
     from({ torNative.files.map { zipTree(it) } }) { include("*/libtor.so") }
     into(torJniDir)
