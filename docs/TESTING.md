@@ -44,14 +44,22 @@ Tick items off (or tell Claude what happened) as you go. Report anything odd wit
 - [ ] Hotspot fallback: when sync times out, "Sync over this computer's hotspot instead" → Open hotspot settings opens Windows Mobile hotspot; phone joins it; Sync now + scan works
 
 ### Kotlin preview (kotlin branch → "Kotlin preview" pre-release)
-Installs next to the current app (its own app ID / installer name), with its own empty data for now.
-- [ ] Android: install WorkDashboard-preview.apk; it opens, survives rotation, Back closes Quick log then goes back a screen
-- [ ] Windows: install WorkDashboard-preview-x64.msi (More info → Run anyway); it opens from the Start menu
-- [ ] Create a project of each type; type fields, stage track (Next stage logs a success), tasks (ticking logs a success), CI measurements with the "42 to 28, down 33%" line
-- [ ] Quick log: project optional, keywords ("Win: …") set the type, impact chips, Edit and Delete
-- [ ] Dashboard: KPIs, latest update per project (incl. General notes), due soon, recent wins, open blockers
-- [ ] Settings: palettes and light/dark apply at once; data is still there after closing and reopening
-- [ ] Voice: Android speech prompt fills the box; Windows opens voice typing (Win+H)
+Installs next to the current app (its own app ID / installer name). Make an encrypted backup in the current app first.
+- [ ] Android: install WorkDashboard-preview.apk; opens, survives rotation, Back closes Quick log then goes back a screen
+- [ ] Windows: install WorkDashboard-preview-x64.msi (More info → Run anyway); on first start it says it brought over your projects from the current app (read-only copy)
+- [ ] Android preview: Settings → Backup → Restore, pick a backup saved by the current app, enter its passphrase: projects appear
+- [ ] Projects of each type, stages (Next stage logs a success), tasks, CI measurements, log, Quick log with/without project, keywords, general notes
+- [ ] Work summary: periods, scope, wording undo, Word file opens in Word, Copy text, CSV, Copy for Claude (turn on in Settings)
+- [ ] Search all finds projects, tasks and log entries
+- [ ] Backup: save (Windows → Downloads; Android → share sheet), restore on the other device
+- [ ] App lock: on, close fully, reopen → asks; 5 wrong tries block 5 min. Kiosk mode: edits blocked until Unlock
+- [ ] Sync (pair again; the preview doesn't use the current app's pairing):
+  - [ ] Computer: Settings → Sync → Start a sync group → Add a device; phone: Scan code (allow camera), words match, both say Synced
+  - [ ] Edit different fields of the same project on each device, Sync now + scan: both edits kept
+  - [ ] Computer: turn on Sync from anywhere (Tor starts; "Connected…"); phone on mobile data: Sync with <computer>
+  - [ ] Phone on another network scanning Sync now: falls back to "Trying through Tor…"
+  - [ ] Remove the phone on the computer: it can't sync any more
+- [ ] Updates: after the next push, Settings → Updates → Check now finds it; Install (Android asks to confirm; Windows closes and installs)
 
 ### General notes (Quick log without a project)
 - [ ] Quick log from the dashboard: Project defaults to "No project (general note)"; Save works

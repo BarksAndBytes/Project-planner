@@ -91,7 +91,8 @@ class MainActivity : ComponentActivity() {
                 override val security = services.security
                 override val files = this@MainActivity.files
                 override val updates = io.github.barksandbytes.workdashboard.glue.UpdateImpl(
-                    currentBuild = (packageManager.getPackageInfo(packageName, 0).longVersionCode - 10_000).toInt(),
+                    @Suppress("DEPRECATION") // longVersionCode needs Android 9; this still runs on 8
+                    currentBuild = packageManager.getPackageInfo(packageName, 0).versionCode - 10_000,
                     assetName = "WorkDashboard-preview.apk",
                     dir = File(cacheDir, "updates"),
                 ) { apk ->
