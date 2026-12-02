@@ -86,9 +86,10 @@ class AppServices(
         scope.autoSave(store, blocked = { loadError != null || vault == null }, onError = {}) { text -> vault?.writeText("data", text) }
 
         var control: SyncControlImpl? = null
-        sync = if (vault != null && loadError == null) {
+        val v = vault
+        sync = if (v != null && loadError == null) {
             runCatching {
-                SyncService(vault, Bridge(), deviceName, !isPhone, torBinary) { control?.refresh() }
+                SyncService(v, Bridge(), deviceName, !isPhone, torBinary) { control?.refresh() }
             }.getOrNull()
         } else null
         control = sync?.let { SyncControlImpl(it, isPhone) }
