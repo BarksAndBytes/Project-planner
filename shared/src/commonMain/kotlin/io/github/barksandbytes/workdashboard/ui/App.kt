@@ -79,7 +79,9 @@ fun App(state: AppState) {
                 }
             },
             floatingActionButton = {
-                if (route !is Route.NewProject && route !is Route.EditProject && route !is Route.Sync && !state.locked) {
+                // Quick log is for the work screens, not Settings or the project form.
+                val settingsArea = route == Route.Settings || route == Route.Sync || route == Route.Backup || route == Route.Security
+                if (route !is Route.NewProject && route !is Route.EditProject && !settingsArea && !state.locked) {
                     ExtendedFloatingActionButton(onClick = {
                         state.entry = EntryTarget(projectId = (route as? Route.Project)?.id)
                     }) { Text("Quick log") }
