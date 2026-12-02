@@ -52,7 +52,6 @@ fun DashboardScreen(state: AppState, version: Long) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Kpi(s.active, "Active", false, Modifier.weight(1f))
                 Kpi(s.onHold, "On hold", false, Modifier.weight(1f))
-                Kpi(s.dueThisWeek, "Due this week", false, Modifier.weight(1f))
                 Kpi(s.overdue, "Overdue", true, Modifier.weight(1f))
             }
         }
