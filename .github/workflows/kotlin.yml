@@ -124,6 +124,7 @@ jobs:
           mkdir dist
           cp out/kotlin-android/*-signed.apk dist/WorkDashboard-preview.apk
           cp out/kotlin-windows/*.msi dist/WorkDashboard-preview-x64.msi
+          echo "$GITHUB_RUN_NUMBER" > dist/build.txt
           (cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - name: Replace the kotlin-preview pre-release
         env:

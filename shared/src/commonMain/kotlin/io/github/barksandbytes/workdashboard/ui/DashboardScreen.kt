@@ -31,6 +31,14 @@ fun DashboardScreen(state: AppState, version: Long) {
     val today = todayIso()
     val t = LocalTokens.current
     LazyColumn {
+        state.updateAvailable?.let { u ->
+            item {
+                Section {
+                    Text("A new version is available ($u).")
+                    Button(onClick = { state.go(Route.Settings) }) { Text("See updates") }
+                }
+            }
+        }
         items(reminders.size) { i ->
             val r = reminders[i]
             Section {

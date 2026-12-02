@@ -143,6 +143,22 @@ class AppServices(
     }
 }
 
+/** Update check and install, with the platform's own installer step. */
+class UpdateImpl(private val currentBuild: Int, private val assetName: String, private val dir: File, private val installFile: (File) -> String) : io.github.barksandbytes.workdashboard.ui.UpdateOps {
+    private val updates = io.github.barksandbytes.workdashboard.sync.Updates()
+    private var found: io.github.barksandbytes.workdashboard.sync.Updates.Available? = null
+
+    override suspend fun check(): String? = withContext(Dispatchers.IO) {
+        updates.check(currentBuild, assetName).also { found = it }?.let { "build ${it.build}" }
+    }
+
+    override suspend fun install(): String {
+        val a = found ?: withContext(Dispatchers.IO) { updates.check(currentBuild, assetName) } ?: return "You have the newest version."
+        val file = withContext(Dispatchers.IO) { updates.download(a, dir) }
+        return installFile(file)
+    }
+}
+
 class SyncControlImpl(private val service: SyncService, isPhone: Boolean) : SyncControl {
     /** Set by the phone app: opens the camera and returns the scanned text. */
     var scanner: (suspend () -> String?)? = null

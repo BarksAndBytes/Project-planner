@@ -96,6 +96,13 @@ fun main() {
             override val sync = services.syncControl
             override val security = services.security
             override val files = io.github.barksandbytes.workdashboard.desktop.files
+            override val updates = System.getProperty("jpackage.app-version")?.substringAfterLast('.')?.toIntOrNull()?.takeIf { isWindows }?.let { build ->
+                io.github.barksandbytes.workdashboard.glue.UpdateImpl(build, "WorkDashboard-preview-x64.msi", File(dir, "updates")) { msi ->
+                    ProcessBuilder("msiexec", "/i", msi.absolutePath, "/passive", "/norestart").start()
+                    services.sync?.close()
+                    kotlin.system.exitProcess(0)
+                }
+            }
         },
         System.getProperty("jpackage.app-version") ?: "preview",
     )

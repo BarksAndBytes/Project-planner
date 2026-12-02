@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.barksandbytes.workdashboard.data.ValidationError
 import io.github.barksandbytes.workdashboard.model.validDate
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonObject
@@ -67,6 +68,32 @@ fun SettingsScreen(state: AppState, version: Long) {
             Picker("Default period", listOf("month" to "This month", "quarter" to "This quarter", "year" to "This year", "review" to "Since my last review"), s.exportDefaultRange, { set("exportDefaultRange", it) })
             Toggle("Claude add-on: show Copy for Claude", s.claudeAddon) { set("claudeAddon", it) }
             Muted("Copy for Claude puts your entries and a ready-made prompt on the clipboard to paste into a Claude chat. Nothing is sent anywhere by the app.")
+        }
+        state.platform.updates?.let { updates ->
+            Section("Updates") {
+                var status by remember { mutableStateOf(state.updateAvailable?.let { "A new version is available ($it)." } ?: "") }
+                var busy by remember { mutableStateOf(false) }
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                Toggle("Check for updates when the app opens", store.local.autoUpdate) { on -> store.updateLocal { it.copy(autoUpdate = on) } }
+                if (status.isNotEmpty()) Text(status)
+                RowLine {
+                    androidx.compose.material3.OutlinedButton(enabled = !busy, onClick = {
+                        busy = true
+                        scope.launch {
+                            status = runCatching { updates.check() }.fold({ it?.also { v -> state.updateAvailable = v }?.let { v -> "A new version is available ($v)." } ?: "You have the newest version." }, { "Couldn't check: ${it.message}" })
+                            busy = false
+                        }
+                    }) { Text("Check now") }
+                    if (state.updateAvailable != null) androidx.compose.material3.Button(enabled = !busy, onClick = {
+                        busy = true; status = "Downloading…"
+                        scope.launch {
+                            status = runCatching { updates.install() }.getOrElse { it.message ?: "Update failed." }
+                            busy = false
+                        }
+                    }) { Text("Install update") }
+                }
+                Muted("Updates come from this app's GitHub releases, and a download is installed only if its checksum matches. On Android, the phone also checks it's signed with the same key and asks you to confirm.")
+            }
         }
         Section("About") {
             Text("Work Dashboard ${state.version} on ${state.platform.name}")

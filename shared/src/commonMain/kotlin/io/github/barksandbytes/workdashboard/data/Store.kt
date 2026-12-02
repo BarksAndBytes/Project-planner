@@ -85,6 +85,7 @@ data class LocalState(
     val kiosk: KioskState? = null,
     val lockout: Lockout = Lockout(),
     val anywhere: Boolean = false,
+    val autoUpdate: Boolean = true,
 )
 
 private val ID_RE = Regex("^[A-Za-z0-9_-]{1,64}$")

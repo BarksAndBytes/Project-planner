@@ -90,6 +90,15 @@ class MainActivity : ComponentActivity() {
                 override val sync = services.syncControl
                 override val security = services.security
                 override val files = this@MainActivity.files
+                override val updates = io.github.barksandbytes.workdashboard.glue.UpdateImpl(
+                    currentBuild = (packageManager.getPackageInfo(packageName, 0).longVersionCode - 10_000).toInt(),
+                    assetName = "WorkDashboard-preview.apk",
+                    dir = File(cacheDir, "updates"),
+                ) { apk ->
+                    val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.exports", apk)
+                    startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+                    "Confirm the update on the next screen. Your data stays."
+                }
             },
             version,
         )

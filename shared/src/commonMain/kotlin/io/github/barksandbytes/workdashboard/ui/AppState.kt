@@ -34,6 +34,15 @@ interface Platform {
     val sync: SyncControl?
     val security: SecurityOps
     val files: FileOps
+    /** Null when this build can't update itself. */
+    val updates: UpdateOps?
+}
+
+interface UpdateOps {
+    /** A description of a newer build ("build 42"), or null when this one is current. Throws on network errors. */
+    suspend fun check(): String?
+    /** Downloads, checks and starts installing the newer build. Returns a message for the user. */
+    suspend fun install(): String
 }
 
 data class PassCheck(val ok: Boolean, val fails: Int, val until: Long, val waitMs: Long)
@@ -93,6 +102,8 @@ class AppState(val store: Store, val platform: Platform, val version: String) {
     var locked by mutableStateOf(store.local.appLock != null)
     /** Kiosk mode: unlocked for edits until idle. */
     var kioskUnlocked by mutableStateOf(false)
+    /** A newer build found by the update check, if any. */
+    var updateAvailable by mutableStateOf<String?>(null)
 
     init {
         store.guard = {

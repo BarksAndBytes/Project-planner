@@ -39,6 +39,10 @@ fun App(state: AppState) {
             LockScreen(state)
             return@WorkDashboardTheme
         }
+        LaunchedEffect(Unit) {
+            val u = state.platform.updates
+            if (u != null && state.store.local.autoUpdate) runCatching { u.check() }.getOrNull()?.let { state.updateAvailable = it }
+        }
         LaunchedEffect(state.kioskUnlocked) {
             if (state.kioskUnlocked) {
                 kotlinx.coroutines.delay(5 * 60 * 1000L)
