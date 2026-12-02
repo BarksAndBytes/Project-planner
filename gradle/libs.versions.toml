@@ -10,6 +10,7 @@ leash = "0.1.0"
 zxing = "3.5.3"
 zxingAndroid = "4.3.0"
 jna = "5.17.0"
+bouncycastle = "1.86"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -20,6 +21,7 @@ kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 zxing-android = { module = "com.journeyapps:zxing-android-embedded", version.ref = "zxingAndroid" }
+bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
 tor-windows = { module = "org.briarproject:tor-windows", version = "0.4.9.15" }
 leash-core = { module = "io.github.barksandbytes:leash-core", version.ref = "leash" }

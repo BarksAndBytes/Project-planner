@@ -84,6 +84,8 @@ fun main() {
         torBinary = { BundledTor.extract(File(dir, "tor-bin")) },
         main = Dispatchers.Swing,
         legacyFile = File(dir, "work-dashboard.json"),
+        // The current (Tauri) app's data folder: %APPDATA%\<its identifier>.
+        earlierAppDirs = listOfNotNull(System.getenv("APPDATA")?.let { File(it, "io.github.barksandbytes.workdashboard") }),
     )
     val state = AppState(
         services.store,
@@ -97,7 +99,7 @@ fun main() {
         },
         System.getProperty("jpackage.app-version") ?: "preview",
     )
-    state.message = services.loadError
+    state.message = services.loadError ?: services.importMessage
     application {
         Window(onCloseRequest = { services.sync?.close(); exitApplication() }, title = "Work Dashboard (preview)", state = rememberWindowState(width = 1100.dp, height = 780.dp)) {
             App(state)

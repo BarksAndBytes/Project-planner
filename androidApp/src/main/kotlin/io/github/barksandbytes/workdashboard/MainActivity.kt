@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
             },
             version,
         )
-        services.loadError?.let { state.message = it }
+        (services.loadError ?: services.importMessage)?.let { state.message = it }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (!state.back()) {

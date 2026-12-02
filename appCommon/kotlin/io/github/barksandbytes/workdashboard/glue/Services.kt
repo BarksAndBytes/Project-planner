@@ -8,6 +8,7 @@ import io.github.barksandbytes.workdashboard.data.Store
 import io.github.barksandbytes.workdashboard.data.autoSave
 import io.github.barksandbytes.workdashboard.sync.Backup
 import io.github.barksandbytes.workdashboard.sync.KeyWrapper
+import io.github.barksandbytes.workdashboard.sync.LegacyData
 import io.github.barksandbytes.workdashboard.sync.LocalData
 import io.github.barksandbytes.workdashboard.sync.PairingUi
 import io.github.barksandbytes.workdashboard.sync.Passcodes
@@ -53,7 +54,12 @@ class AppServices(
     private val main: CoroutineDispatcher,
     /** The plain file an earlier preview build saved; moved into the encrypted store, then deleted. */
     legacyFile: File? = null,
+    /** Where the earlier (Tauri) app may have kept its encrypted data; copied in once, never changed. */
+    earlierAppDirs: List<File> = emptyList(),
 ) {
+    /** Set when data was brought over from the earlier app on this start. */
+    var importMessage: String? = null
+        private set
     val store = Store()
     var loadError: String? = null
         private set
@@ -78,6 +84,14 @@ class AppServices(
                     store.load(legacyFile.readText())
                     vault.writeText("data", store.serialize())
                     legacyFile.delete()
+                } else {
+                    val earlier = earlierAppDirs.firstNotNullOfOrNull { dir -> runCatching { LegacyData.read(dir, wrapper) }.getOrNull() }
+                    if (earlier != null) {
+                        val dropped = store.load(earlier)
+                        vault.writeText("data", store.serialize())
+                        importMessage = "Brought over ${store.projects().size} project(s) and ${store.log().size} log entries from the earlier app." +
+                            (if (dropped > 0) " $dropped damaged item(s) were skipped." else "") + " Its own copy is unchanged."
+                    }
                 }
             } catch (e: Exception) {
                 loadError = "Couldn't load saved data: ${e.message}. Nothing will be saved until this is fixed."
