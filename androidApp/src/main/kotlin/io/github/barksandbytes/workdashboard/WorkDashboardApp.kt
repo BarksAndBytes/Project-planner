@@ -1,33 +1,26 @@
 package io.github.barksandbytes.workdashboard
 
 import android.app.Application
-import io.github.barksandbytes.workdashboard.data.Store
-import io.github.barksandbytes.workdashboard.data.autoSave
-import kotlinx.coroutines.CoroutineScope
+import android.os.Build
+import io.github.barksandbytes.workdashboard.glue.AppServices
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import java.io.File
 
-/** Holds the store for the life of the process, so it survives screen rotation. */
+/** Holds the data and sync service for the life of the process, so they survive screen rotation. */
 class WorkDashboardApp : Application() {
-    val store = Store()
-    var loadError: String? = null
+    lateinit var services: AppServices
         private set
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
-        val file = File(filesDir, "work-dashboard.json")
-        try {
-            if (file.exists()) store.load(file.readText())
-        } catch (e: Exception) {
-            // Never overwrite data that couldn't be read.
-            loadError = "Couldn't load saved data: ${e.message}. Nothing will be saved until this is fixed."
-        }
-        scope.autoSave(store, blocked = { loadError != null }, onError = {}) { text ->
-            val tmp = File(filesDir, "work-dashboard.json.tmp")
-            tmp.writeText(text)
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-        }
+        services = AppServices(
+            dataDir = File(filesDir, "data"),
+            wrapper = KeystoreWrapper,
+            deviceName = Build.MODEL ?: "Phone",
+            isPhone = true,
+            torBinary = { File(applicationInfo.nativeLibraryDir, "libtor.so").takeIf { it.isFile } },
+            main = Dispatchers.Main,
+            legacyFile = File(filesDir, "work-dashboard.json"),
+        )
     }
 }

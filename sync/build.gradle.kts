@@ -14,6 +14,7 @@ dependencies {
     api(libs.leash.lan)
     api(libs.leash.tor)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.zxing.core)
     testImplementation(kotlin("test"))
 }
 

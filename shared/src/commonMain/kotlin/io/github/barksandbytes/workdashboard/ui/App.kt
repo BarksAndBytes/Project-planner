@@ -35,12 +35,28 @@ fun App(state: AppState) {
         LaunchedEffect(state.message) {
             state.message?.let { snackbar.showSnackbar(it); state.message = null }
         }
+        if (state.locked) {
+            LockScreen(state)
+            return@WorkDashboardTheme
+        }
+        LaunchedEffect(state.kioskUnlocked) {
+            if (state.kioskUnlocked) {
+                kotlinx.coroutines.delay(5 * 60 * 1000L)
+                state.kioskUnlocked = false
+            }
+        }
         val route = state.route
         val top = route is Route.Dashboard || route is Route.Projects || route is Route.Settings
         Scaffold(
             topBar = {
                 TopAppBar(
                     title = { Text(titleFor(state, route)) },
+                    actions = {
+                        if (state.store.local.kiosk?.enabled == true) {
+                            if (state.kioskUnlocked) androidx.compose.material3.TextButton(onClick = { state.kioskUnlocked = false }) { Text("Lock") }
+                            else androidx.compose.material3.TextButton(onClick = { state.go(Route.Security) }) { Text("Unlock") }
+                        }
+                    },
                     navigationIcon = {
                         if (!top) IconButton(onClick = { state.back() }) { Text("←", style = MaterialTheme.typography.titleLarge) }
                     },
@@ -50,7 +66,7 @@ fun App(state: AppState) {
                 NavigationBar {
                     val nav = when (route) {
                         Route.Dashboard, Route.Notes -> Route.Dashboard
-                        Route.Settings -> Route.Settings
+                        Route.Settings, Route.Sync, Route.Backup, Route.Security -> Route.Settings
                         else -> Route.Projects
                     }
                     NavigationBarItem(selected = nav == Route.Dashboard, onClick = { state.go(Route.Dashboard) }, icon = { Text("▦") }, label = { Text("Dashboard") })
@@ -59,7 +75,7 @@ fun App(state: AppState) {
                 }
             },
             floatingActionButton = {
-                if (route !is Route.NewProject && route !is Route.EditProject) {
+                if (route !is Route.NewProject && route !is Route.EditProject && route !is Route.Sync && !state.locked) {
                     ExtendedFloatingActionButton(onClick = {
                         state.entry = EntryTarget(projectId = (route as? Route.Project)?.id)
                     }) { Text("Quick log") }
@@ -77,6 +93,11 @@ fun App(state: AppState) {
                         is Route.Project -> ProjectScreen(state, route, version)
                         Route.Notes -> NotesScreen(state, version)
                         Route.Settings -> SettingsScreen(state, version)
+                        Route.Sync -> SyncScreen(state)
+                        is Route.Export -> ExportScreen(state, route.projectId, version)
+                        Route.Search -> SearchScreen(state, version)
+                        Route.Backup -> BackupScreen(state)
+                        Route.Security -> SecurityScreen(state, version)
                     }
                 }
             }
@@ -93,4 +114,9 @@ private fun titleFor(state: AppState, r: Route): String = when (r) {
     is Route.Project -> state.store.project(r.id)?.name ?: "Project"
     Route.Notes -> "General notes"
     Route.Settings -> "Settings"
+    Route.Sync -> "Sync"
+    is Route.Export -> "Work summary"
+    Route.Search -> "Search"
+    Route.Backup -> "Backup"
+    Route.Security -> "App lock and kiosk"
 }

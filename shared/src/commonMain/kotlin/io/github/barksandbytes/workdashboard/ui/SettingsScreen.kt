@@ -37,6 +37,13 @@ fun SettingsScreen(state: AppState, version: Long) {
     var owner by remember(s.ownerName) { mutableStateOf(s.ownerName) }
     var review by remember(s.lastReviewDate) { mutableStateOf(s.lastReviewDate ?: "") }
     Column(Modifier.verticalScroll(rememberScrollState())) {
+        Section {
+            RowLine {
+                androidx.compose.material3.Button(onClick = { state.go(Route.Sync) }) { Text("Sync") }
+                androidx.compose.material3.OutlinedButton(onClick = { state.go(Route.Backup) }) { Text("Backup") }
+                androidx.compose.material3.OutlinedButton(onClick = { state.go(Route.Security) }) { Text("App lock") }
+            }
+        }
         Section("Look") {
             Picker("Palette", PALETTES.map { (k, p) -> k to p.name }, s.palette, { set("palette", it) })
             Picker("Light or dark", listOf("auto" to "Follow the device", "light" to "Light", "dark" to "Dark"), s.mode, { set("mode", it) })
@@ -53,9 +60,17 @@ fun SettingsScreen(state: AppState, version: Long) {
             Toggle("Log a success when a task is completed", s.autoLogTasks) { set("autoLogTasks", it) }
             Toggle("Friday reminder to log the week's wins", s.weeklyNudge) { set("weeklyNudge", it) }
         }
+        Section("Work summary") {
+            Toggle("Include challenges by default", s.exportIncludeFailures) { set("exportIncludeFailures", it) }
+            Toggle("Include completed tasks by default", s.exportIncludeTasks) { set("exportIncludeTasks", it) }
+            Toggle("Include recognition by default", s.exportIncludeRecognition) { set("exportIncludeRecognition", it) }
+            Picker("Default period", listOf("month" to "This month", "quarter" to "This quarter", "year" to "This year", "review" to "Since my last review"), s.exportDefaultRange, { set("exportDefaultRange", it) })
+            Toggle("Claude add-on: show Copy for Claude", s.claudeAddon) { set("claudeAddon", it) }
+            Muted("Copy for Claude puts your entries and a ready-made prompt on the clipboard to paste into a Claude chat. Nothing is sent anywhere by the app.")
+        }
         Section("About") {
             Text("Work Dashboard ${state.version} on ${state.platform.name}")
-            Muted("Kotlin preview. Still to come in this version: sync with Leash, work summary export, backup, app lock and kiosk mode, search, updates.")
+            Muted("Kotlin preview, built on Leash for pairing and sync.")
         }
         Spacer(Modifier.height(80.dp))
     }

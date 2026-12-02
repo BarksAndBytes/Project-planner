@@ -71,6 +71,7 @@ private fun OverviewPanel(state: AppState, p: Project, version: Long) {
                 if (p.description.isNotEmpty()) Text(p.description)
                 RowLine {
                     OutlinedButton(onClick = { state.go(Route.EditProject(p.id)) }) { Text("Edit") }
+                    OutlinedButton(onClick = { state.go(Route.Export(p.id)) }) { Text("Summary") }
                     OutlinedButton(onClick = { store.update(Coll.PROJECTS, p.id, buildJsonObject { put("archived", !p.archived) }) }) { Text(if (p.archived) "Unarchive" else "Archive") }
                     TextButton(onClick = { confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 }

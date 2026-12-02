@@ -4,19 +4,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import io.github.barksandbytes.workdashboard.data.Store
-import io.github.barksandbytes.workdashboard.data.autoSave
+import com.sun.jna.platform.win32.Crypt32Util
+import io.github.barksandbytes.leash.tor.BundledTor
+import io.github.barksandbytes.workdashboard.glue.AppServices
+import io.github.barksandbytes.workdashboard.sync.KeyWrapper
 import io.github.barksandbytes.workdashboard.ui.App
 import io.github.barksandbytes.workdashboard.ui.AppState
+import io.github.barksandbytes.workdashboard.ui.FileOps
 import io.github.barksandbytes.workdashboard.ui.Platform
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.swing.Swing
+import kotlinx.coroutines.withContext
+import java.awt.Desktop
+import java.awt.FileDialog
+import java.awt.Frame
 import java.awt.Robot
 import java.awt.event.KeyEvent
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
+
+private val isWindows = System.getProperty("os.name").lowercase().startsWith("windows")
 
 /** %APPDATA%\Work Dashboard Preview on Windows, ~/.work-dashboard-preview elsewhere. */
 private fun dataDir(): File {
@@ -24,6 +30,18 @@ private fun dataDir(): File {
     val dir = if (appData != null) File(appData, "Work Dashboard Preview") else File(System.getProperty("user.home"), ".work-dashboard-preview")
     dir.mkdirs()
     return dir
+}
+
+/** Windows Data Protection (DPAPI): the data key can only be unwrapped by this Windows user on this PC. */
+private object Dpapi : KeyWrapper {
+    override fun wrap(key: ByteArray): ByteArray = Crypt32Util.cryptProtectData(key)
+    override fun unwrap(blob: ByteArray): ByteArray = Crypt32Util.cryptUnprotectData(blob)
+}
+
+/** For development on Linux/macOS only: the key file is readable by this user. */
+private object DevOnly : KeyWrapper {
+    override fun wrap(key: ByteArray) = key
+    override fun unwrap(blob: ByteArray) = blob
 }
 
 /** Windows voice typing (Win+H) types into the focused box; nothing comes back directly. */
@@ -36,32 +54,52 @@ private suspend fun windowsVoiceTyping(): String? {
     return null
 }
 
+private val files = object : FileOps {
+    override suspend fun save(name: String, bytes: ByteArray, mime: String): String = withContext(Dispatchers.IO) {
+        val downloads = File(System.getProperty("user.home"), "Downloads").apply { mkdirs() }
+        val clean = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        var f = File(downloads, clean)
+        var n = 2
+        while (f.exists()) f = File(downloads, clean.substringBeforeLast('.') + " ($n)." + clean.substringAfterLast('.')).also { n++ }
+        f.writeBytes(bytes)
+        runCatching { if (Desktop.isDesktopSupported()) Desktop.getDesktop().open(downloads) }
+        "Saved to Downloads: ${f.name}"
+    }
+
+    override suspend fun pick(): ByteArray? = withContext(Dispatchers.Swing) {
+        val d = FileDialog(null as Frame?, "Choose a backup file", FileDialog.LOAD)
+        d.isVisible = true
+        val file = d.file ?: return@withContext null
+        File(d.directory, file).readBytes()
+    }
+}
+
 fun main() {
-    val store = Store()
-    val file = File(dataDir(), "work-dashboard.json")
-    var loadError: String? = null
-    try {
-        if (file.exists()) store.load(file.readText())
-    } catch (e: Exception) {
-        loadError = "Couldn't load saved data: ${e.message}. Nothing will be saved until this is fixed."
-    }
-    CoroutineScope(SupervisorJob() + Dispatchers.IO).autoSave(store, blocked = { loadError != null }, onError = {}) { text ->
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(text)
-        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-    }
-    val version = AppState::class.java.`package`?.implementationVersion ?: "preview"
+    val dir = dataDir()
+    val services = AppServices(
+        dataDir = File(dir, "data"),
+        wrapper = if (isWindows) Dpapi else DevOnly,
+        deviceName = System.getenv("COMPUTERNAME") ?: runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull() ?: "Computer",
+        isPhone = false,
+        torBinary = { BundledTor.extract(File(dir, "tor-bin")) },
+        main = Dispatchers.Swing,
+        legacyFile = File(dir, "work-dashboard.json"),
+    )
     val state = AppState(
-        store,
+        services.store,
         object : Platform {
             override val name = "Windows"
-            override val voice: (suspend () -> String?) = { windowsVoiceTyping() }
+            override val isPhone = false
+            override val voice: (suspend () -> String?)? = if (isWindows) ({ windowsVoiceTyping() }) else null
+            override val sync = services.syncControl
+            override val security = services.security
+            override val files = io.github.barksandbytes.workdashboard.desktop.files
         },
-        System.getProperty("jpackage.app-version") ?: version,
+        System.getProperty("jpackage.app-version") ?: "preview",
     )
-    state.message = loadError
+    state.message = services.loadError
     application {
-        Window(onCloseRequest = ::exitApplication, title = "Work Dashboard (preview)", state = rememberWindowState(width = 1100.dp, height = 780.dp)) {
+        Window(onCloseRequest = { services.sync?.close(); exitApplication() }, title = "Work Dashboard (preview)", state = rememberWindowState(width = 1100.dp, height = 780.dp)) {
             App(state)
         }
     }

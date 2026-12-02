@@ -6,13 +6,20 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
-kotlin { jvmToolchain(17) }
+kotlin {
+    jvmToolchain(17)
+    // Code both apps share that needs the JVM (storage, Leash sync), compiled against :shared's desktop build.
+    sourceSets["main"].kotlin.srcDir("../appCommon/kotlin")
+}
 
 dependencies {
     implementation(project(":shared"))
     implementation(project(":sync"))
     implementation(compose.desktop.currentOs)
     implementation(libs.kotlinx.coroutines.swing)
+    implementation(libs.jna.platform)
+    // Tor for Sync from anywhere: Briar's packaged tor.exe (BSD-3-clause), extracted by Leash's BundledTor.
+    runtimeOnly(libs.tor.windows)
 }
 
 // MSI versions need MAJOR > 0 and BUILD <= 65535; CI passes the run number.

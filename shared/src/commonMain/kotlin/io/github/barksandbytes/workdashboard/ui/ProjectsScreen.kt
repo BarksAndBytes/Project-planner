@@ -49,6 +49,10 @@ fun ProjectsScreen(state: AppState, version: Long) {
                     Checkbox(archived, { archived = it }); Text("Show archived", Modifier.weight(1f))
                     Button(onClick = { state.go(Route.NewProject) }) { Text("New project") }
                 }
+                RowLine {
+                    androidx.compose.material3.OutlinedButton(onClick = { state.go(Route.Export()) }) { Text("Work summary") }
+                    androidx.compose.material3.OutlinedButton(onClick = { state.go(Route.Search) }) { Text("Search all") }
+                }
                 val general = remember(version) { state.store.log().count { it.projectId == null } }
                 if (general > 0) Text("General notes ($general)", Modifier.clickable { state.go(Route.Notes) }.padding(vertical = 4.dp))
             }

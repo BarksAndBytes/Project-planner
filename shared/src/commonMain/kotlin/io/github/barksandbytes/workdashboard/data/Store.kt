@@ -240,6 +240,26 @@ class Store(private val now: () -> Instant = { Clock.System.now() }) {
         return true
     }
 
+    /**
+     * Restores from a backup (either app's format): adds every record this device doesn't have,
+     * and overwrites nothing. Added records go to the other devices too. Returns how many.
+     */
+    fun mergeMissing(text: String): Int {
+        val other = Store(now)
+        other.load(text)
+        var added = 0
+        for (c in Coll.entries) {
+            for (r in other.recs(c)) {
+                if (rec(c, r.id) != null) continue
+                data.getValue(c)[r.id] = r
+                listener?.changed(c, r.id, JsonObject(r.fields + ("createdAt" to JsonPrimitive(r.createdAt))))
+                added++
+            }
+        }
+        if (added > 0) bump()
+        return added
+    }
+
     // ---- Saving -----------------------------------------------------------------
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
