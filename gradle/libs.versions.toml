@@ -9,7 +9,7 @@ activityCompose = "1.10.1"
 leash = "0.1.0"
 zxing = "3.5.3"
 zxingAndroid = "4.3.0"
-jna = "5.17.0"
+jna = "5.19.1"
 bouncycastle = "1.86"
 
 [libraries]
