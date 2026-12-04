@@ -1,5 +1,5 @@
 [versions]
-kotlin = "2.1.21"
+kotlin = "2.4.21"
 agp = "8.7.3"
 compose = "1.8.2"
 coroutines = "1.10.2"
