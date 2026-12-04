@@ -31,7 +31,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Shared and sync tests
         run: .github/scripts/run-logged.sh ./gradlew :shared:desktopTest :sync:test --stacktrace
 
@@ -47,7 +47,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Build
         run: |
           .github/scripts/run-logged.sh ./gradlew :androidApp:assembleRelease --stacktrace
@@ -96,7 +96,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Build MSI
         shell: bash
         run: .github/scripts/run-logged.sh ./gradlew :desktopApp:packageMsi --stacktrace
