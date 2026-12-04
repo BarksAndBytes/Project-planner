@@ -43,11 +43,11 @@ Tick items off (or tell Claude what happened) as you go. Report anything odd wit
 - [ ] Close the app and reopen on both: still in the group and still syncing (identity keys survive restarts)
 - [ ] Hotspot fallback: when sync times out, "Sync over this computer's hotspot instead" → Open hotspot settings opens Windows Mobile hotspot; phone joins it; Sync now + scan works
 
-### Kotlin preview (kotlin branch → "Kotlin preview" pre-release)
-Installs next to the current app (its own app ID / installer name). Make an encrypted backup in the current app first.
-- [ ] Android: install WorkDashboard-preview.apk; opens, survives rotation, Back closes Quick log then goes back a screen
-- [ ] Windows: install WorkDashboard-preview-x64.msi (More info → Run anyway); on first start it says it brought over your projects from the current app (read-only copy)
-- [ ] Android preview: Settings → Backup → Restore, pick a backup saved by the current app, enter its passphrase: projects appear
+### Switching to the Kotlin app (test-build)
+Save an encrypted backup in the old app first.
+- [ ] Android: install WorkDashboard.apk over the old app. First start says it brought over your projects; check they're all there. Then uninstall "Work Dashboard (preview)"
+- [ ] Windows: install WorkDashboard-x64.msi. First start brings over the preview's data (if you used it) or the old app's. Then uninstall the old Work Dashboard and the preview from Apps
+- [ ] If anything is missing: Settings → Backup → Restore the backup (only adds)
 - [ ] Projects of each type, stages (Next stage logs a success), tasks, CI measurements, log, Quick log with/without project, keywords, general notes
 - [ ] Work summary: periods, scope, wording undo, Word file opens in Word, Copy text, CSV, Copy for Claude (turn on in Settings)
 - [ ] Search all finds projects, tasks and log entries
@@ -60,6 +60,16 @@ Installs next to the current app (its own app ID / installer name). Make an encr
   - [ ] Phone on another network scanning Sync now: falls back to "Trying through Tor…"
   - [ ] Remove the phone on the computer: it can't sync any more
 - [ ] Updates: after the next push, Settings → Updates → Check now finds it; Install (Android asks to confirm; Windows closes and installs)
+
+### Quick log on the lock screen (Android)
+- [ ] Settings → Quick log on the lock screen → When a Wi-Fi network is in range → Use the network I'm on now; allow location (all the time), display over other apps, notification, microphone; on HyperOS also Show on Lock screen, pop-ups in background, Autostart, No battery restrictions
+- [ ] "Right now" says the network is in range. Lock the phone and wake it: Quick log appears over the lock screen
+- [ ] Log an entry (typed and with 🎤 Speak): "Saved ✓", it closes; after unlocking, the entry is there (and syncs)
+- [ ] Nothing previously logged is visible on the lock screen; turning off "Show project names" hides the project list
+- [ ] Leave the network's range: waking the phone shows the normal lock screen
+- [ ] Place mode: Set to where I am now, 200 m; works at the shop, not at home
+- [ ] Unlock button and fingerprint: the Quick log screen closes on unlock
+- [ ] Reboot: the watcher comes back by itself; battery use over a day looks normal
 
 ### General notes (Quick log without a project)
 - [ ] Quick log from the dashboard: Project defaults to "No project (general note)"; Save works
