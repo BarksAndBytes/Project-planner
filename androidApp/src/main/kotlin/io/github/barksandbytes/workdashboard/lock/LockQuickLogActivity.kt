@@ -29,9 +29,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -116,9 +118,14 @@ class LockQuickLogActivity : ComponentActivity() {
                 var text by remember { mutableStateOf("") }
                 var msg by remember { mutableStateOf<String?>(null) }
                 val scope = rememberCoroutineScope()
-                Surface(Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.Center) {
-                        Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // A widget-style card floating over the lock screen; the window itself is transparent.
+                Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(16.dp), contentAlignment = Alignment.Center) {
+                    Card(
+                        Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f)),
+                    ) {
+                        Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("Quick log", style = MaterialTheme.typography.headlineSmall)
                             RowLine {
                                 if (cfg.showProjects) Picker("Project", listOf("" to "No project (general note)") + projects.map { it.id to it.name }, projectId, { projectId = it }, Modifier.weight(1f))
@@ -153,12 +160,11 @@ class LockQuickLogActivity : ComponentActivity() {
                                 }) { Text("Save") }
                             }
                             msg?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-                            RowLine {
-                                TextButton(onClick = { finish() }) { Text("Close") }
-                                Spacer(Modifier.weight(1f))
-                                TextButton(onClick = { keyguard.requestDismissKeyguard(this@LockQuickLogActivity, null) }) { Text("Unlock") }
-                            }
-                            Muted("Only adds entries. Nothing you've logged is shown here.")
+                            OutlinedButton(
+                                onClick = { keyguard.requestDismissKeyguard(this@LockQuickLogActivity, null) },
+                                modifier = Modifier.fillMaxWidth().height(64.dp),
+                            ) { Text("🔓  Unlock", style = MaterialTheme.typography.titleLarge) }
+                            Muted("Only adds entries. Nothing you've logged is shown here. Back shows the normal lock screen.")
                         }
                     }
                 }

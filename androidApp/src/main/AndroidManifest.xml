@@ -58,7 +58,7 @@
             android:excludeFromRecents="true"
             android:showWhenLocked="true"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@android:style/Theme.Material.NoActionBar" />
+            android:theme="@style/LockTheme" />
 
         <service
             android:name=".lock.LockWatcherService"
