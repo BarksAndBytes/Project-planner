@@ -32,12 +32,11 @@ android {
 
     buildTypes {
         release {
-            // Kotlin preview: a separate app ID, so it installs next to the current app instead of over
-            // it. Drop the suffix once the preview reads the current app's data.
-            applicationIdSuffix = ".preview"
+            // The earlier (Tauri) app's ID and signing key, so this installs over it; its data is
+            // brought over on first start (AppServices / LegacyData).
             isMinifyEnabled = false
         }
-        debug { applicationIdSuffix = ".preview.debug" }
+        debug { applicationIdSuffix = ".debug" }
     }
 
     buildFeatures { compose = true }

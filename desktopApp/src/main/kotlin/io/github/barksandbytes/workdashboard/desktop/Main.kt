@@ -24,10 +24,15 @@ import java.io.File
 
 private val isWindows = System.getProperty("os.name").lowercase().startsWith("windows")
 
-/** %APPDATA%\Work Dashboard Preview on Windows, ~/.work-dashboard-preview elsewhere. */
+/** %APPDATA%\Work Dashboard on Windows, ~/.work-dashboard elsewhere. */
 private fun dataDir(): File {
     val appData = System.getenv("APPDATA")
-    val dir = if (appData != null) File(appData, "Work Dashboard Preview") else File(System.getProperty("user.home"), ".work-dashboard-preview")
+    val dir = if (appData != null) File(appData, "Work Dashboard") else File(System.getProperty("user.home"), ".work-dashboard")
+    // The Kotlin preview kept its data (and its place in the sync group) here: carry it over once.
+    val preview = appData?.let { File(it, "Work Dashboard Preview") }
+    if (preview != null && File(preview, "data").isDirectory && !File(dir, "data").exists()) {
+        runCatching { File(preview, "data").copyRecursively(File(dir, "data")) }
+    }
     dir.mkdirs()
     return dir
 }
@@ -97,7 +102,7 @@ fun main() {
             override val security = services.security
             override val files = io.github.barksandbytes.workdashboard.desktop.files
             override val updates = System.getProperty("jpackage.app-version")?.substringAfterLast('.')?.toIntOrNull()?.takeIf { isWindows }?.let { build ->
-                io.github.barksandbytes.workdashboard.glue.UpdateImpl(build, "WorkDashboard-preview-x64.msi", File(dir, "updates")) { msi ->
+                io.github.barksandbytes.workdashboard.glue.UpdateImpl(build, "WorkDashboard-x64.msi", File(dir, "updates")) { msi ->
                     ProcessBuilder("msiexec", "/i", msi.absolutePath, "/passive", "/norestart").start()
                     services.sync?.close()
                     kotlin.system.exitProcess(0)
@@ -108,7 +113,7 @@ fun main() {
     )
     state.message = services.loadError ?: services.importMessage
     application {
-        Window(onCloseRequest = { services.sync?.close(); exitApplication() }, title = "Work Dashboard (preview)", state = rememberWindowState(width = 1100.dp, height = 780.dp)) {
+        Window(onCloseRequest = { services.sync?.close(); exitApplication() }, title = "Work Dashboard", state = rememberWindowState(width = 1100.dp, height = 780.dp)) {
             App(state)
         }
     }

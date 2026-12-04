@@ -45,6 +45,7 @@ fun SettingsScreen(state: AppState, version: Long) {
                 androidx.compose.material3.OutlinedButton(onClick = { state.go(Route.Security) }) { Text("App lock") }
             }
         }
+        state.platform.extraSettings?.invoke()
         Section("Look") {
             Picker("Palette", PALETTES.map { (k, p) -> k to p.name }, s.palette, { set("palette", it) })
             Picker("Light or dark", listOf("auto" to "Follow the device", "light" to "Light", "dark" to "Dark"), s.mode, { set("mode", it) })
@@ -97,7 +98,7 @@ fun SettingsScreen(state: AppState, version: Long) {
         }
         Section("About") {
             Text("Work Dashboard ${state.version} on ${state.platform.name}")
-            Muted("Kotlin preview, built on Leash for pairing and sync.")
+            Muted("Built on Leash for pairing and sync.")
         }
         Spacer(Modifier.height(80.dp))
     }

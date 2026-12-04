@@ -15,7 +15,7 @@ import java.security.MessageDigest
  * release carries build.txt (the CI build number), the installers and SHA256SUMS.txt; a download is
  * used only if its SHA-256 matches. Android also refuses an APK not signed with the app's own key.
  */
-class Updates(private val repo: String = "BarksAndBytes/Project-planner", private val tag: String = "kotlin-preview") {
+class Updates(private val repo: String = "BarksAndBytes/Project-planner", private val tag: String = "test-build") {
     data class Available(val build: Int, val url: String, val sha256: String, val fileName: String)
 
     private fun get(url: String, max: Int): ByteArray {

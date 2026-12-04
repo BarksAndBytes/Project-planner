@@ -31,15 +31,14 @@ compose.desktop {
         jvmArgs += listOf("-Xmx512m")
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
-            // Kotlin preview: its own name and upgrade code, so it installs next to the current app.
-            packageName = "Work Dashboard Preview"
+            packageName = "Work Dashboard"
             packageVersion = "1.0.$buildNumber"
             description = "Personal project dashboard"
             vendor = "Barks and Bytes"
             includeAllModules = true
             windows {
                 iconFile.set(project.file("icons/icon.ico"))
-                upgradeUuid = "6d0b7f3e-3c1a-4c55-9a9e-1f2a8b6c4d71"
+                upgradeUuid = "3f1e9a52-6b7d-4c0e-8a2f-5d4c3b2a1e90"
                 menuGroup = "Work Dashboard"
                 shortcut = true
                 menu = true

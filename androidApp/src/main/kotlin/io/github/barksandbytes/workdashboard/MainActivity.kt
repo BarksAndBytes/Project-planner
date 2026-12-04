@@ -92,9 +92,10 @@ class MainActivity : ComponentActivity() {
                 override val sync = services.syncControl
                 override val security = services.security
                 override val files = this@MainActivity.files
+                override val extraSettings: (@androidx.compose.runtime.Composable () -> Unit) = { io.github.barksandbytes.workdashboard.lock.LockScreenSettings(services.store) }
                 override val updates = io.github.barksandbytes.workdashboard.glue.UpdateImpl(
                     currentBuild = build,
-                    assetName = "WorkDashboard-preview.apk",
+                    assetName = "WorkDashboard.apk",
                     dir = File(cacheDir, "updates"),
                 ) { apk ->
                     val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.exports", apk)
@@ -114,6 +115,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         })
+        io.github.barksandbytes.workdashboard.lock.LockWatcherService.sync(this)
         setContent { App(state) }
     }
 }

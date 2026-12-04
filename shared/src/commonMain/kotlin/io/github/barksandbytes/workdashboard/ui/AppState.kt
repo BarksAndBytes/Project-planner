@@ -36,6 +36,8 @@ interface Platform {
     val files: FileOps
     /** Null when this build can't update itself. */
     val updates: UpdateOps?
+    /** Platform-only settings shown in Settings (Android: Quick log on the lock screen). */
+    val extraSettings: (@androidx.compose.runtime.Composable () -> Unit)? get() = null
 }
 
 interface UpdateOps {

@@ -76,6 +76,20 @@ data class KioskState(val enabled: Boolean = false, val passcode: PasscodeRecord
 @Serializable
 data class Lockout(val fails: Int = 0, val until: Long = 0)
 
+/**
+ * Quick log on the lock screen (Android): off, or only while a Wi-Fi network is in range, or only
+ * within [radiusM] metres of a place. Device-local; the network name and place stay encrypted here.
+ */
+@Serializable
+data class LockScreenConfig(
+    val mode: String = "off", // off | wifi | place
+    val ssid: String = "",
+    val lat: Double? = null,
+    val lon: Double? = null,
+    val radiusM: Int = 200,
+    val showProjects: Boolean = true,
+)
+
 /** Device-local state: saved with the data, never synced. */
 @Serializable
 data class LocalState(
@@ -86,6 +100,7 @@ data class LocalState(
     val lockout: Lockout = Lockout(),
     val anywhere: Boolean = false,
     val autoUpdate: Boolean = true,
+    val lockScreen: LockScreenConfig = LockScreenConfig(),
 )
 
 private val ID_RE = Regex("^[A-Za-z0-9_-]{1,64}$")
