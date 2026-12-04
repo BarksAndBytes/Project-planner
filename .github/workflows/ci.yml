@@ -52,7 +52,7 @@ jobs:
         run: |
           .github/scripts/run-logged.sh ./gradlew :androidApp:assembleRelease --stacktrace
           unzip -l androidApp/build/outputs/apk/release/*.apk | grep 'lib/.*/libtor.so' || { echo "::error::Tor is missing from the APK"; exit 1; }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android-unsigned
           path: androidApp/build/outputs/apk/release/*.apk
@@ -78,7 +78,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           EXPECTED_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 || '55:71:21:B2:6E:5E:FF:D7:FC:2F:93:F9:06:98:70:63:CA:59:CF:D6:6D:DC:51:41:B2:16:1A:2F:26:0C:03:6A' }}
         run: .github/scripts/sign-apk.sh apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android
           path: apk/*-signed.apk
@@ -100,7 +100,7 @@ jobs:
       - name: Build MSI
         shell: bash
         run: .github/scripts/run-logged.sh ./gradlew :desktopApp:packageMsi --stacktrace
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: desktopApp/build/compose/binaries/main/msi/*.msi
