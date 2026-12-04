@@ -74,20 +74,44 @@ class LockQuickLogActivity : ComponentActivity() {
         override fun onReceive(context: Context, intent: Intent) = finish() // USER_PRESENT
     }
 
+    /** What a voice attempt gave: the words, or why there are none. */
+    private sealed interface Heard {
+        data class Words(val text: String) : Heard
+        data class Problem(val text: String) : Heard
+    }
+
+    private fun problemFor(error: Int) = when (error) {
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "The speech service isn't allowed to use the microphone while the phone is locked. Use the keyboard's microphone instead."
+        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't catch that. Tap Speak and try again."
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> "The speech service needs a connection right now. Use the keyboard's microphone instead."
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "The speech service is busy. Try again in a moment."
+        SpeechRecognizer.ERROR_AUDIO -> "Couldn't record audio."
+        else -> "Voice didn't work here (error $error). Use the keyboard's microphone instead."
+    }
+
     /** Speech in this process (the speech prompt activity can't open over the lock screen). */
-    private suspend fun listen(): String? = suspendCancellableCoroutine { cont ->
-        if (!SpeechRecognizer.isRecognitionAvailable(this) ||
-            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            cont.resume(null); return@suspendCancellableCoroutine
+    private suspend fun listen(onDevice: Boolean = false): Heard = suspendCancellableCoroutine { cont ->
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            cont.resume(Heard.Problem("Allow the microphone first: unlock, then Settings → Quick log on the lock screen → Allow the microphone."))
+            return@suspendCancellableCoroutine
         }
-        val r = SpeechRecognizer.createSpeechRecognizer(this)
+        val r = when {
+            onDevice && Build.VERSION.SDK_INT >= 31 -> SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            SpeechRecognizer.isRecognitionAvailable(this) -> SpeechRecognizer.createSpeechRecognizer(this)
+            Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this) -> SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            else -> null
+        }
+        if (r == null) {
+            cont.resume(Heard.Problem("This phone has no speech service the app can use. Use the keyboard's microphone instead."))
+            return@suspendCancellableCoroutine
+        }
         r.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle?) {
                 r.destroy()
-                if (cont.isActive) cont.resume(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())
+                val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (cont.isActive) cont.resume(if (text.isNullOrBlank()) Heard.Problem(problemFor(SpeechRecognizer.ERROR_NO_MATCH)) else Heard.Words(text))
             }
-            override fun onError(error: Int) { r.destroy(); if (cont.isActive) cont.resume(null) }
+            override fun onError(error: Int) { r.destroy(); if (cont.isActive) cont.resume(Heard.Problem(problemFor(error))) }
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
@@ -96,7 +120,11 @@ class LockQuickLogActivity : ComponentActivity() {
             override fun onPartialResults(partialResults: Bundle?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
-        r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM))
+        r.startListening(
+            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName),
+        )
         cont.invokeOnCancellation { r.destroy() }
     }
 
@@ -135,8 +163,18 @@ class LockQuickLogActivity : ComponentActivity() {
                             RowLine {
                                 OutlinedButton(onClick = {
                                     scope.launch {
-                                        val spoken = listen()
-                                        if (spoken == null) { msg = "Voice isn't available here. Allow the microphone in Settings → Quick log on the lock screen."; return@launch }
+                                        msg = "Listening…"
+                                        var heard = listen()
+                                        // Some speech services refuse while locked; the on-device one may not.
+                                        if (heard is Heard.Problem && Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this@LockQuickLogActivity)) {
+                                            val again = listen(onDevice = true)
+                                            if (again is Heard.Words) heard = again
+                                        }
+                                        val spoken = when (val h = heard) {
+                                            is Heard.Words -> h.text
+                                            is Heard.Problem -> { msg = h.text; return@launch }
+                                        }
+                                        msg = null
                                         val d = detectType(spoken)
                                         d.type?.let { type = it }
                                         text = if (text.isBlank()) d.text else "${text.trim()} ${d.text}"

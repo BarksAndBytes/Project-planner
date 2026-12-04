@@ -27,6 +27,11 @@
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
+        <!-- The speech service itself, used directly on the lock screen. Without this, Android 11+
+             hides it and SpeechRecognizer says no recognizer is available. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
 
     <!-- No cloud backup or device-to-device copy of app data: it stays on this device (spec 6.1). -->
